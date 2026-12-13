@@ -1,0 +1,159 @@
+package org.photocleaner.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The first screen: what is on the device, and the way into every section.
+ * No welcome screen and no gate — the dashboard is the app.
+ */
+@Composable
+fun HomeScreen(
+    items: List<ScanItem>,
+    groups: List<UiGroup>,
+    trash: List<TrashRow>,
+    scanning: Boolean,
+    prog: Float,
+    onScanImages: () -> Unit,
+    onScanVideo: () -> Unit,
+    onPickDocs: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    val images = items.filter { it.kind == "image" }
+    val videos = items.filter { it.kind == "video" }
+    val docs = items.filter { it.kind == "doc" }
+    val dupGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.DUPLICATE }
+    val verGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.VERSION }
+    val trashActive = trash.filter { !it.restored }
+
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F3EC))) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Good)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "الحماية مفعّلة — لا حذف تلقائي، كل عملية حذف تحتاج موافقتك الصريحة",
+                        fontSize = 11.sp, color = Good, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard("المساحة المفحوصة", Answers2.size(ctx, items.sumOf { it.size }), Modifier.weight(1f))
+                StatCard(
+                    "ملفات مكررة",
+                    dupGroups.sumOf { g -> g.members.size }.toString(),
+                    Modifier.weight(1f), Danger
+                )
+                StatCard(
+                    "نسخ مختلفة",
+                    verGroups.sumOf { g -> g.members.size }.toString(),
+                    Modifier.weight(1f), Gold
+                )
+            }
+        }
+        item {
+            Spacer(Modifier.height(12.dp))
+            if (scanning) {
+                LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
+                Text("${(prog * 100).toInt()}٪", fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = onScanImages, modifier = Modifier.weight(1f)) { Text("فحص الصور", fontSize = 12.sp) }
+                    OutlinedButton(onClick = onScanVideo, modifier = Modifier.weight(1f)) { Text("فحص الفيديو", fontSize = 12.sp) }
+                    OutlinedButton(onClick = onPickDocs, modifier = Modifier.weight(1f)) { Text("مستندات", fontSize = 12.sp) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(12.dp)) }
+        item {
+            SectionRow("الصور", "${images.size} صورة • ${Answers2.size(ctx, images.sumOf { it.size })}") { onOpen("images") }
+        }
+        item {
+            SectionRow("الفيديو", "${videos.size} فيديو • ${Answers2.size(ctx, videos.sumOf { it.size })}") { onOpen("video") }
+        }
+        item {
+            SectionRow("المستندات", "${docs.size} مستند • ${Answers2.size(ctx, docs.sumOf { it.size })}") { onOpen("docs") }
+        }
+        item {
+            SectionRow("الملفات المكررة", "${dupGroups.size} مجموعة • ${Answers2.size(ctx, dupGroups.sumOf { it.bytes })}") { onOpen("dup") }
+        }
+        item {
+            SectionRow("نسخ من نفس الملف", "${verGroups.size} مجموعة • ${Answers2.size(ctx, verGroups.sumOf { it.bytes })}") { onOpen("ver") }
+        }
+        item {
+            SectionRow("البحث بصورة مرجعية", "اختار صورة والتطبيق يجيب اللي شبهها") { onOpen("ref") }
+        }
+        item {
+            SectionRow("سلة المحذوفات", "${trashActive.size} ملف • ${Answers2.size(ctx, trashActive.sumOf { it.size })}") { onOpen("trash") }
+        }
+        item {
+            SectionRow("سجل العمليات", "الفحص والحذف والاسترجاع") { onOpen("log") }
+        }
+        item {
+            SectionRow("المساعد", "اسأل عن ملفاتك بالعربي") { onOpen("chat") }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "كل الفحص على جهازك: بدون إنترنت، بدون رفع أي ملف، وبدون حساب.",
+                fontSize = 11.sp, color = Color.Gray
+            )
+            Text(
+                "الإصدار ${BuildConfig.VERSION_NAME} • build ${BuildConfig.VERSION_CODE}",
+                fontSize = 10.sp, color = Color.Gray
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Navy) {
+    Card(modifier) {
+        Column(Modifier.padding(10.dp)) {
+            Text(value, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(label, fontSize = 10.sp, color = Color.Gray)
+        }
+    }
+}
+
+@Composable
+private fun SectionRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { onClick() }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, fontSize = 11.sp, color = Color.Gray)
+            }
+            Text("‹", fontSize = 20.sp, color = Navy)
+        }
+    }
+}
+
+/** Small formatting helpers kept out of the composables. */
+object Answers2 {
+    fun size(ctx: android.content.Context, bytes: Long): String =
+        if (bytes <= 0) "٠" else bytes(ctx, bytes)
+}

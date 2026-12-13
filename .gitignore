@@ -1,3 +1,27 @@
+# Build output
 build/
 .gradle/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE
+.idea/
+*.iml
+
+# Local machine settings (SDK path, machine-specific overrides)
 local.properties
+
+# Signing material and passwords: never commit any of this
+*.jks
+*.keystore
+*.p12
+keystore/
+signing/
+*.pass
+.env
+local.secrets
+
+# Built packages
+*.apk
+*.aab
