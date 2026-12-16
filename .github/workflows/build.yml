@@ -35,7 +35,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Release signing secrets are incomplete. Building a debug APK for testing; no release will be published."
+            echo "::warning::Release signing secrets are incomplete. Building a debug APK for testing; no signed release will be published."
           fi
 
       - name: Restore signing keystore from secrets
@@ -78,10 +78,11 @@ jobs:
           gh release delete photo-cleaner-apk --yes --cleanup-tag || true
           gh release create photo-cleaner-apk photo-cleaner.apk --title "Photo Cleaner 1.3 (build 10)" --notes "APK signed with the configured release key" --target "${{ github.sha }}"
 
-      - name: Upload debug APK for testing
+      - name: Publish debug build for testing
         if: steps.signing.outputs.ready != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: photo-cleaner-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk photo-cleaner-debug.apk
+          TAG="photo-cleaner-debug-${GITHUB_SHA::7}"
+          gh release create "$TAG" photo-cleaner-debug.apk --title "Photo Cleaner debug (${GITHUB_SHA::7})" --notes "Debug build for testing only. It is not a signed production update." --prerelease --target "${GITHUB_SHA}"
