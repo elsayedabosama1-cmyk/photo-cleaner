@@ -69,6 +69,20 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | grep -q "CN=Photo Cleaner"
 
+      - name: Print the APK SHA-256
+        if: steps.signing.outputs.ready == 'true'
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          HASH=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "photo-cleaner.apk sha256: $HASH"
+          {
+            echo "### Signed APK SHA-256"
+            echo ""
+            echo '```'
+            echo "$HASH  photo-cleaner.apk"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publish signed release
         if: steps.signing.outputs.ready == 'true'
         env:
