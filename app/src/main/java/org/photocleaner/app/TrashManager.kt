@@ -78,17 +78,20 @@ object TrashManager {
     fun untrashRequest(ctx: Context, uris: List<Uri>): IntentSender =
         MediaStore.createTrashRequest(ctx.contentResolver, uris, false).intentSender
 
-    /** Which of these ids the provider now reports as trashed. */
-    fun trashedNow(ctx: Context, ids: List<Long>): Set<Long> {
+    /**
+     * Which of these items the provider now reports as trashed.
+     *
+     * Each item is asked about through its own URI. Querying one collection for every id (the old
+     * behaviour, which always used the images collection) reported every video as "not trashed",
+     * so a successful video delete was announced to the user as a permanent delete.
+     */
+    fun trashedNow(ctx: Context, items: List<ScanItem>): Set<Long> {
         val out = HashSet<Long>()
-        for (id in ids) {
-            val uri = android.content.ContentUris.withAppendedId(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id
-            )
+        for (item in items) {
             try {
                 ctx.contentResolver.query(
-                    uri, arrayOf(MediaStore.MediaColumns.IS_TRASHED), null, null, null
-                )?.use { c -> if (c.moveToFirst() && c.getInt(0) == 1) out.add(id) }
+                    Uri.parse(item.uri), arrayOf(MediaStore.MediaColumns.IS_TRASHED), null, null, null
+                )?.use { c -> if (c.moveToFirst() && c.getInt(0) == 1) out.add(item.id) }
             } catch (e: Exception) {
             }
         }

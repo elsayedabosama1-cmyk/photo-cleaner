@@ -13,20 +13,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.photocleaner.app.core.Answers
 import org.photocleaner.app.core.Snapshot
 import java.io.File
 
 /**
- * Where the on-device model lives. The APK never carries it: the user brings the .gguf file,
- * so the app keeps working with no model and no network at all.
+ * Where an on-device model would live. Nothing consumes it yet: this build has no inference
+ * engine, so no screen offers to import one. The code stays here, with real file-type checking,
+ * for the day the engine exists.
  */
 object ModelStore {
 
@@ -62,7 +61,12 @@ object ModelStore {
                     }
                 }
             }
-            if (tmp.length() < 50L * 1024 * 1024) {
+            // A real GGUF file starts with the ASCII magic "GGUF". Size alone proved nothing:
+            // any large file used to be accepted as a model.
+            val magic = ByteArray(4)
+            val headerRead = tmp.inputStream().use { it.read(magic) }
+            val isGguf = headerRead == 4 && String(magic, Charsets.US_ASCII) == "GGUF"
+            if (tmp.length() < 50L * 1024 * 1024 || !isGguf) {
                 tmp.delete()
                 return@withContext false
             }
@@ -86,8 +90,6 @@ private data class Msg(val text: String, val fromUser: Boolean)
 
 @Composable
 fun ChatScreen(snapshot: Snapshot) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var messages by remember {
         mutableStateOf(
@@ -97,34 +99,13 @@ fun ChatScreen(snapshot: Snapshot) {
         )
     }
     var input by remember { mutableStateOf("") }
-    var modelReady by remember { mutableStateOf(ModelStore.hasModel(ctx)) }
-    var importing by remember { mutableStateOf(false) }
-    var importedMb by remember { mutableStateOf(0) }
-
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            importing = true
-            scope.launch {
-                val ok = ModelStore.import(ctx, uri) { mb -> importedMb = mb }
-                importing = false
-                modelReady = ok
-                messages = messages + Msg(
-                    if (ok) "الموديل اتستورد (${Answers.size(ModelStore.modelSize(ctx))}). الشات الحر هيشتغل بيه."
-                    else "الاستيراد فشل. الملف لازم يكون .gguf وأكبر من ٥٠ ميجا.",
-                    false
-                )
-            }
-        }
-    }
 
     fun send(text: String) {
         if (text.isBlank()) return
         val answer = Answers.answer(text, snapshot)
         val reply = answer ?: buildString {
             append("السؤال ده مش من بيانات المكتبة، فمش هخمن فيه.")
-            if (!modelReady) append("\nاستورد موديل .gguf من الإعدادات عشان أقدر أرد على الكلام الحر.")
+            append("\nالمساعد دلوقتي بيرد على الأسئلة المحسوبة من فحص جهازك بس. الرد على الكلام الحر محتاج محرك موديل، وده لسه مش مبني في التطبيق، ومفيش زرار بيوعد بيه.")
             append("\nممكن أسألني: " + Answers.suggestions().take(3).joinToString(" • "))
         }
         messages = messages + Msg(text, true) + Msg(reply, false)
@@ -142,16 +123,13 @@ fun ChatScreen(snapshot: Snapshot) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (modelReady) "الموديل: مستورد (${Answers.size(ModelStore.modelSize(ctx))})" else "الموديل: مش مستورد — الأسئلة المحسوبة شغالة عادي",
+                    "المساعد بيجاوب من بيانات فحص جهازك",
                     fontSize = 11.sp, color = Navy, fontWeight = FontWeight.Bold
                 )
                 Text(
-                    if (ModelStore.IN_APP_DOWNLOAD) "التحميل من التطبيق: مفعّل" else "التحميل: استيراد يدوي فقط (بدون إنترنت)",
+                    "الرد على الكلام الحر محتاج محرك موديل، وده لسه مش مبني في التطبيق.",
                     fontSize = 10.sp, color = Color.Gray
                 )
-            }
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
-                Text(if (importing) "بيستورد… ${importedMb}م" else "استورد موديل", fontSize = 11.sp)
             }
         }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(10.dp)) {
