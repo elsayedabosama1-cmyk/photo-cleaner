@@ -436,6 +436,12 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 Text(it, fontSize = 10.sp, color = Navy, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             }
             when (screen) {
+                "about" -> AboutScreen(onBack = { screen = "home" })
+                "support" -> SupportScreen(onBack = { screen = "home" })
+                "faq" -> FaqScreen(onBack = { screen = "home" })
+                "legal" -> LegalScreen(onBack = { screen = "home" }, onOpen = { screen = it })
+                "privacy" -> PrivacyScreen(onBack = { screen = "legal" })
+                "terms" -> TermsScreen(onBack = { screen = "legal" })
                 "home" -> HomeScreen(
                     items, groups, trashRows, scanning, prog,
                     onScanImages = { permLauncher.launch(perm) },
