@@ -113,6 +113,18 @@ fun HomeScreen(
             SectionRow("المساعد", "اسأل عن ملفاتك بالعربي") { onOpen("chat") }
         }
         item {
+            SectionRow("عن التطبيق", "الإصدار وفحص التحديث والكود المصدري") { onOpen("about") }
+        }
+        item {
+            SectionRow("الدعم والمطور", "طريقة التواصل لو حصلت مشكلة") { onOpen("support") }
+        }
+        item {
+            SectionRow("أسئلة متكررة", "إجابات من سلوك التطبيق") { onOpen("faq") }
+        }
+        item {
+            SectionRow("قانونى", "سياسة الخصوصية والحقوق") { onOpen("legal") }
+        }
+        item {
             Spacer(Modifier.height(10.dp))
             Text(
                 "كل الفحص على جهازك: بدون إنترنت، بدون رفع أي ملف، وبدون حساب.",
