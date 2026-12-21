@@ -231,6 +231,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             val list = pending
             pending = emptyList()
             scope.launch {
+                val ids = list.map { it.id }
                 val trashed = TrashManager.trashedNow(ctx, list)
                 val now = System.currentTimeMillis()
                 dao.putTrash(list.map {
