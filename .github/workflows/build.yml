@@ -22,6 +22,14 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Read app version
+        id: version
+        run: |
+          VN=$(grep -oP "versionName\s+'?\K[^']+" app/build.gradle | head -1)
+          VC=$(grep -oP "versionCode\s+\K[0-9]+" app/build.gradle | head -1)
+          echo "name=$VN" >> "$GITHUB_OUTPUT"
+          echo "code=$VC" >> "$GITHUB_OUTPUT"
+          echo "APK version: $VN ($VC)"
       - name: Check release signing configuration
         id: signing
         env:
@@ -88,9 +96,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk photo-cleaner.apk
+          OUT="photo-cleaner-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT"
           gh release delete photo-cleaner-apk --yes --cleanup-tag || true
-          gh release create photo-cleaner-apk photo-cleaner.apk --title "Photo Cleaner 1.3 (build 10)" --notes "APK signed with the configured release key" --target "${{ github.sha }}"
+          gh release create photo-cleaner-apk "$OUT" --title "Photo Cleaner ${{ steps.version.outputs.name }} (build ${{ steps.version.outputs.code }})" --notes "APK signed with the configured release key" --target "${{ github.sha }}"
 
       - name: Publish debug build for testing
         if: steps.signing.outputs.ready != 'true'
