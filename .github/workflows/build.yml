@@ -22,6 +22,10 @@ jobs:
         with:
           gradle-version: 8.7
 
+
+      - name: Run the dedupe tests
+        run: bash jvmtest/run.sh
+
       - name: Read app version
         id: version
         run: |
@@ -92,7 +96,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish signed release
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
