@@ -82,6 +82,9 @@ fun GroupCard(
                         isBest = m.id == g.bestId,
                         isNewest = m.id == g.newestId,
                         isExcluded = m.id in excluded,
+                        // A protected member is not a choice the user can make here. The delete
+                        // path refuses it as well; this only stops the box from looking selectable.
+                        isProtected = m.id in g.protectedIds,
                         onToggle = { onToggle(m.id) },
                         onOpen = { onOpen(m) }
                     )
@@ -127,7 +130,8 @@ fun PhotoTile(
     isNewest: Boolean,
     isExcluded: Boolean,
     onToggle: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    isProtected: Boolean = false
 ) {
     val ctx = LocalContext.current
     val bmp by produceState<Bitmap?>(null, m.id) {
@@ -151,7 +155,12 @@ fun PhotoTile(
             bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             if (isExcluded) Box(Modifier.fillMaxSize().background(Color(0x99FFFFFF)))
             if (sel) Box(Modifier.fillMaxSize().background(Color(0x660E2147)))
-            if (!isExcluded) Checkbox(checked = sel, onCheckedChange = { onToggle() }, modifier = Modifier.align(Alignment.TopStart).size(30.dp))
+            if (!isExcluded && !isProtected) {
+                Checkbox(checked = sel, onCheckedChange = { onToggle() }, modifier = Modifier.align(Alignment.TopStart).size(30.dp))
+            }
+            if (isProtected) {
+                Box(Modifier.align(Alignment.TopStart).padding(3.dp)) { Chip("محمي", Good, Color(0xDD000000)) }
+            }
             Column(Modifier.align(Alignment.BottomStart).padding(3.dp)) {
                 if (isNewest) Chip("آخر تعديل", Gold, Color(0xDD000000))
                 if (isBest) Chip("الأفضل", Good, Color(0xDD000000))

@@ -77,7 +77,11 @@ object MediaScanner {
 
         for (m in metas) {
             val prev = known[m.id]
-            if (prev != null && prev.size == m.size && prev.modified == m.modified && prev.hash != 0L) {
+            // A row is reused only when everything the grouping needs is already in it. Rows from
+            // before the structure grid existed (schema v3) are analysed once more.
+            if (prev != null && prev.size == m.size && prev.modified == m.modified &&
+                prev.hash != 0L && prev.struct != null
+            ) {
                 out.add(prev)
                 reused++
                 done++
@@ -168,7 +172,8 @@ object MediaScanner {
                 hash = Signals.dHash(pixels), hist = Signals.histogram(pixels), lum = Signals.lumaHistogram(pixels),
                 quality = q.total, qSharp = q.sharpness, qExposure = q.exposure,
                 qResolution = q.resolution, qNoise = q.noise,
-                fileHash = null, durationMs = 0, scanId = 0
+                fileHash = null, durationMs = 0, scanId = 0,
+                struct = Signals.structure(pixels), shot = Signals.looksLikeScreenshot(pixels)
             )
         } catch (e: Exception) {
             null
@@ -223,5 +228,5 @@ fun ScanItem.toCore(): Item = Item(
     id = id, w = w, h = h, hash = hash, hist = hist, lum = lum,
     takenAt = takenAt, modified = modified, quality = quality, size = size,
     fileHash = fileHash, q = Quality(qSharp, qExposure, qResolution, qNoise, 0.0, 0.0, 0.0, 0.0),
-    durationMs = durationMs, frames = frames
+    durationMs = durationMs, frames = frames, struct = struct, shot = shot
 )
