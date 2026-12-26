@@ -36,8 +36,12 @@ object AppInfo {
  * on the latest version".
  */
 object UpdateCheck {
-    /** The published manifest: one public JSON file listing the newest version of each app. */
-    const val MANIFEST_URL = "https://elsayedabosama1-cmyk.github.io/policies/latest.json"
+    /**
+     * The published manifest: one public JSON file listing the newest version of each app.
+     * The old address (elsayedabosama1-cmyk.github.io/policies) answered 404, so every check in
+     * 1.4 reported "could not check". This is the account that actually serves the file.
+     */
+    const val MANIFEST_URL = "https://elsayed-app-support.github.io/policies/latest.json"
 
     private const val PREFS = "update"
     private const val K_LAST = "last_check_ms"
@@ -81,7 +85,7 @@ object UpdateCheck {
         try {
             if (c.responseCode != 200) return UpdateLogic.Result.Failed("HTTP ${c.responseCode}")
             val body = c.inputStream.use { read(it, UpdateLogic.MAX_BYTES + 1) }
-            return UpdateLogic.parseManifest(body, AppInfo.versionCode(app))
+            return UpdateManifest.parse(body, AppInfo.versionCode(app))
         } finally {
             c.disconnect()
         }

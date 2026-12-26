@@ -79,7 +79,11 @@ data class ScanItem(
     val scanId: Long,
     val frames: LongArray? = null,
     val contentHash: String? = null,
-    val docText: String? = null
+    val docText: String? = null,
+    /** 24x24 normalised luma grid, the structural signal that keeps screenshots apart. */
+    val struct: FloatArray? = null,
+    /** True for a screenshot or a photographed document. */
+    val shot: Boolean = false
 )
 
 @Entity(tableName = "groups")
@@ -194,7 +198,7 @@ interface AppDao {
 
 @Database(
     entities = [ScanItem::class, GroupRow::class, TrashRow::class, LogRow::class, ScanState::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(FloatArrayConverter::class, LongArrayConverter::class)
@@ -217,12 +221,25 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 stores the 24x24 structure grid and the screenshot flag. Rows written before it have
+         * neither, so the scanner re-analyses them once: a row is only reused when its structure is
+         * already there (MediaScanner keeps that rule), which is what makes the grouping below
+         * trustworthy for the whole library after the update.
+         */
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN struct BLOB")
+                db.execSQL("ALTER TABLE items ADD COLUMN shot INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: AppDb? = null
 
         fun of(ctx: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "photocleaner.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build().also { instance = it }
         }

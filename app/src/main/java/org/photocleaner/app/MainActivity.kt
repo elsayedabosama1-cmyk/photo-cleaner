@@ -95,6 +95,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     var sort by remember { mutableStateOf(0) } // 0 newest, 1 largest, 2 best quality
     var filter by remember { mutableStateOf(FilterState()) }
     var showFilters by remember { mutableStateOf(false) }
+    // Set by doDelete, read by the trash callback: how many selected files a group protects.
+    var protectedNote by remember { mutableStateOf("") }
 
     suspend fun rebuildGroups() {
         val core = dao.items().map { it.toCore() }
@@ -126,6 +128,15 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         if (!prefs.getBoolean("intro_seen", false)) {
             intro = true
             prefs.edit().putBoolean("intro_seen", true).apply()
+        }
+        // The switch in "about" promises a check when the app opens; this is the call it makes.
+        // Nothing is downloaded or installed: the result is a line of text.
+        if (UpdateCheck.autoOnOpen(ctx)) {
+            UpdateCheck.check(ctx) { r ->
+                if (r is UpdateLogic.Result.Newer) {
+                    msg = "فيه إصدار أحدث (${r.version} / ${r.code}). افتح «عن التطبيق» للتفاصيل."
+                }
+            }
         }
     }
 
@@ -245,9 +256,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 rebuildGroups()
                 reload()
                 selected = emptySet()
-                msg = if (trashed.size == list.size)
+                msg = (if (trashed.size == list.size)
                     "اتنقلت ${list.size} صورة لسلة المعرض. تقدر ترجعها من تبويب «السلة»."
-                else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)"
+                else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)") + protectedNote
             }
         } else pending = emptyList()
     }
@@ -273,10 +284,30 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         }
     }
 
+    // The best and the newest of every group, from the stored groups themselves. One source of
+    // truth for the protection: the delete path, the tiles and "select all" all read this.
+    val protectedIds: Set<Long> = org.photocleaner.app.core.Protection.protectedIds(groups.map { it.core })
+    val groupedIds: Set<Long> = groups.flatMap { g -> g.members.map { it.id } }.toSet()
+
+    /** What a delete would actually move: the selection minus everything a group protects. */
+    fun deletable(sel: Set<Long>): List<ScanItem> = items.filter { it.id in sel && it.id !in protectedIds }
+
     fun doDelete() {
-        val chosen = items.filter { it.id in selected }
+        val wanted = items.filter { it.id in selected }
+        val allowed = org.photocleaner.app.core.Protection.deletable(
+            wanted.map { it.id }, groups.map { it.core }
+        )
+        val chosen = wanted.filter { it.id in allowed }
+        val protectedSkipped = wanted.size - chosen.size
+        protectedNote =
+            if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (الأفضل جودة أو الأحدث تعديلًا)" else ""
         confirmDelete = false
-        if (chosen.isEmpty()) return
+        if (chosen.isEmpty()) {
+            if (protectedSkipped > 0) {
+                msg = "مفيش حاجة اتحذفت: كل اللي محدد محمي في مجموعته (الأفضل جودة أو الأحدث تعديلًا)."
+            }
+            return
+        }
         val docs = chosen.filter { it.kind == "doc" }
         val media = chosen.filter { it.kind != "doc" }
         scope.launch {
@@ -316,7 +347,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     selected = emptySet()
                     msg = "اتنقل $movedDocs مستند لسلة التطبيق" +
                         (if (failedDocs.isNotEmpty()) "، وفشل ${failedDocs.size}" else "") +
-                        (if (prep.skipped.isNotEmpty()) " • اتخطى ${prep.skipped.first()}" else "")
+                        (if (prep.skipped.isNotEmpty()) " • اتخطى ${prep.skipped.first()}" else "") +
+                        protectedNote
                     return@launch
                 }
                 for (it in prep.ok) TrashThumbs.save(ctx, it.id, it.uri)
@@ -328,7 +360,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 reload()
                 selected = emptySet()
                 msg = "اتنقل $movedDocs مستند لسلة التطبيق داخل نفس المجلد. ترجّعهم من «السلة»." +
-                    (if (failedDocs.isNotEmpty()) " فشل ${failedDocs.size}: ${failedDocs.first()}" else "")
+                    (if (failedDocs.isNotEmpty()) " فشل ${failedDocs.size}: ${failedDocs.first()}" else "") +
+                    protectedNote
             }
         }
     }
@@ -356,7 +389,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 id = -1, w = bmp.width, h = bmp.height, hash = Signals.dHash(pixels),
                 hist = Signals.histogram(pixels), lum = Signals.lumaHistogram(pixels),
                 takenAt = 0, modified = System.currentTimeMillis(), quality = q.total, size = 0,
-                fileHash = fh, q = q
+                fileHash = fh, q = q,
+                struct = Signals.structure(pixels), shot = Signals.looksLikeScreenshot(pixels)
             )
             val windows = Signals.windowHashes(pixels)
             if (items.none { it.kind == "image" }) {
@@ -490,14 +524,14 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "images" -> PhotoGrid(
                     shown.filter { it.kind == "image" }, selected, sort, { sort = it },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "image" }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
                 "video" -> VideoGrid(
                     shown.filter { it.kind == "video" }, selected,
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "video" }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
@@ -505,7 +539,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     shown.filter { it.kind == "doc" }, selected,
                     onPickFolder = { treeLauncher.launch(null) },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "doc" }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() }
                 )
                 "trash" -> TrashScreen(trashRows, trashSelected, { tid ->
@@ -543,8 +577,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "log" -> LogScreen(logRows)
                 else -> ChatScreen(snapshot)
             }
-            if (selected.isNotEmpty() && screen != "trash" && screen != "home") {
-                val chosen = items.filter { it.id in selected }
+            val deletableNow = deletable(selected)
+            if (deletableNow.isNotEmpty() && screen != "trash" && screen != "home") {
+                val chosen = deletableNow
                 Button(
                     onClick = { confirmDelete = true },
                     colors = ButtonDefaults.buttonColors(containerColor = Danger),
@@ -570,7 +605,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     }
 
     if (confirmDelete) {
-        val chosen = items.filter { it.id in selected }
+        val chosen = deletable(selected)
+        val loose = chosen.count { it.id !in groupedIds }
         val supported = remember { TrashManager.trashSupported(ctx) }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -581,6 +617,14 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Text("مش هتتحذف نهائي، وتقدر ترجعها من «السلة».",
                         fontSize = 12.sp, color = Good)
+                    if (loose > 0) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("منهم $loose ملف مش داخل أي مجموعة — مش مكرر ولا نسخة. متأكد؟",
+                            fontSize = 12.sp, color = Gold)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("الأفضل جودة والأحدث تعديلًا في كل مجموعة محميين ومش داخلين الحذف.",
+                        fontSize = 11.sp, color = Color.Gray)
                     if (!supported) {
                         Spacer(Modifier.height(6.dp))
                         Text("تحذير: الجهاز ده مش بيدعم سلة المعرض — الحذف هيكون نهائي.",

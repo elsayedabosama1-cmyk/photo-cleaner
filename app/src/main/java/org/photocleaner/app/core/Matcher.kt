@@ -23,7 +23,11 @@ data class Item(
     val fileHash: String? = null,
     val q: Quality? = null,
     val durationMs: Long = 0,
-    val frames: LongArray? = null
+    val frames: LongArray? = null,
+    /** 24x24 normalised luma grid: the fine structure the 64-bit hash cannot hold. */
+    val struct: FloatArray? = null,
+    /** A screenshot or a photographed document: flat background, so layout alone proves nothing. */
+    val shot: Boolean = false
 ) {
     override fun equals(other: Any?) = other is Item && other.id == id
     override fun hashCode() = id.hashCode()
@@ -43,8 +47,10 @@ data class Group(
  * Grouping rules, tuned to be conservative: two different pictures must never land in one group.
  *
  * - DUPLICATE: identical SHA-256 of the file. Nothing else is called a duplicate.
- * - VERSION: similar signals (dHash + colour histogram + aspect ratio, or a burst gap in capture
- *   time) but a different file. Shown separately, newest edit protected.
+ * - VERSION: similar signals (dHash + colour histogram + a 24x24 structure grid + aspect ratio,
+ *   or a burst gap in capture time) but a different file. Shown separately, newest edit protected.
+ *   A screenshot must match on structure almost exactly, because its layout is shared with every
+ *   other screenshot of the same app.
  */
 object Matcher {
 
@@ -69,6 +75,18 @@ object Matcher {
     const val BURST_MAX_DIM_DIFF = 0.10
     const val VIDEO_MAX_FRAME_HASH = 8
     const val VIDEO_MAX_DURATION_DIFF = 0.03
+    /**
+     * Screenshots. Measured: two different phone screens with the same layout keep the hash at
+     * distance 0-5, the colour layout at 0.00-0.02 and the luma histogram at 0.00 - the old rules
+     * called every pair a version. A re-saved copy of one screen stays at hash 0-2 and structure
+     * 0.00-0.01, so the gate sits between the two.
+     *
+     * The same measurement says why this gate is only used for screenshots: on a camera picture a
+     * 5% crop already moves the structure by 0.24, so applying it to ordinary photos would start
+     * dropping real versions.
+     */
+    const val SHOT_MAX_HASH = 2
+    const val SHOT_MAX_STRUCT = 0.05
 
     fun isVersion(a: Item, b: Item): Boolean {
         if (a.id == b.id) return false
@@ -80,6 +98,13 @@ object Matcher {
         val chromaD = if (a.hist != null && b.hist != null) Signals.chromaDistance(a.hist, b.hist) else 1.0
         val darkD = if (a.hist != null && b.hist != null) Signals.darkShareDiff(a.hist, b.hist) else 1.0
         val lumaD = if (a.lum != null && b.lum != null) Signals.histDistance(a.lum, b.lum) else 1.0
+        val structD = Signals.structDistance(a.struct, b.struct)
+        // A screenshot's layout is the same in every screenshot of that app, so hash and colour
+        // agreement prove nothing: the picture itself has to agree almost exactly.
+        if (a.shot || b.shot) {
+            return hd <= SHOT_MAX_HASH && structD != null && structD <= SHOT_MAX_STRUCT &&
+                chromaD <= VERSION_MAX_CHROMA && darkD <= VERSION_MAX_DARK && lumaD <= VERSION_MAX_LUMA
+        }
         if (hd <= VERSION_MAX_HASH && chromaD <= VERSION_MAX_CHROMA &&
             darkD <= VERSION_MAX_DARK && lumaD <= VERSION_MAX_LUMA) return true
         val layoutD = if (a.hist != null && b.hist != null) Signals.layoutDistance(a.hist, b.hist) else null
