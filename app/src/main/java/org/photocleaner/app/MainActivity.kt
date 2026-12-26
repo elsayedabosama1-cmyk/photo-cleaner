@@ -95,6 +95,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     var sort by remember { mutableStateOf(0) } // 0 newest, 1 largest, 2 best quality
     var filter by remember { mutableStateOf(FilterState()) }
     var showFilters by remember { mutableStateOf(false) }
+    // Set by doDelete, read by the trash callback: how many selected files a group protects.
+    var protectedNote by remember { mutableStateOf("") }
 
     suspend fun rebuildGroups() {
         val core = dao.items().map { it.toCore() }
@@ -297,7 +299,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         )
         val chosen = wanted.filter { it.id in allowed }
         val protectedSkipped = wanted.size - chosen.size
-        val protectedNote =
+        protectedNote =
             if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (الأفضل جودة أو الأحدث تعديلًا)" else ""
         confirmDelete = false
         if (chosen.isEmpty()) {
