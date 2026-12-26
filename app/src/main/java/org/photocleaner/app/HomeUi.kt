@@ -27,6 +27,7 @@ fun HomeScreen(
     trash: List<TrashRow>,
     scanning: Boolean,
     prog: Float,
+    freedTotal: Long,
     onScanImages: () -> Unit,
     onScanVideo: () -> Unit,
     onPickDocs: () -> Unit,
@@ -39,8 +40,34 @@ fun HomeScreen(
     val dupGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.DUPLICATE }
     val verGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.VERSION }
     val trashActive = trash.filter { !it.restored }
+    // What a review of every group would actually free: everything except each group's keeper.
+    val savings = groups.sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } }
 
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(Bg).padding(12.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Navy)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("تقدر توفر", fontSize = 12.sp, color = Color(0xFFBFD0EA))
+                    Text(
+                        Answers2.size(ctx, savings),
+                        fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold, maxLines = 1
+                    )
+                    Text(
+                        if (groups.isEmpty())
+                            "لسه مفيش فحص — ابدأ «فحص الصور» والرقم ده هو اللي هتقدر توفره"
+                        else "من ${groups.size} مجموعة مكرر ونسخ، من غير ما تلمس النسخة اللي بنحتفظ بيها",
+                        fontSize = 11.sp, color = Color(0xFFBFD0EA)
+                    )
+                    if (freedTotal > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "وفّرت لحد دلوقتي: ${Answers2.size(ctx, freedTotal)}",
+                            fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F3EC))) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,13 +113,13 @@ fun HomeScreen(
         }
         item { Spacer(Modifier.height(12.dp)) }
         item {
-            SectionRow("الصور", "${images.size} صورة • ${Answers2.size(ctx, images.sumOf { it.size })}") { onOpen("images") }
+            SectionRow("الصور", "${images.size} صورة • ${Answers2.size(ctx, images.sumOf { it.size })}") { onOpen("lib:image") }
         }
         item {
-            SectionRow("الفيديو", "${videos.size} فيديو • ${Answers2.size(ctx, videos.sumOf { it.size })}") { onOpen("video") }
+            SectionRow("الفيديو", "${videos.size} فيديو • ${Answers2.size(ctx, videos.sumOf { it.size })}") { onOpen("lib:video") }
         }
         item {
-            SectionRow("المستندات", "${docs.size} مستند • ${Answers2.size(ctx, docs.sumOf { it.size })}") { onOpen("docs") }
+            SectionRow("المستندات", "${docs.size} مستند • ${Answers2.size(ctx, docs.sumOf { it.size })}") { onOpen("lib:doc") }
         }
         item {
             SectionRow("الملفات المكررة", "${dupGroups.size} مجموعة • ${Answers2.size(ctx, dupGroups.sumOf { it.bytes })}") { onOpen("dup") }
@@ -122,6 +149,7 @@ fun HomeScreen(
             SectionRow("أسئلة متكررة", "إجابات من سلوك التطبيق") { onOpen("faq") }
         }
         item {
+            SectionRow("الحساب", "اختياري — مزامنة إعداداتك بس، ومفيش رفع صور") { onOpen("account") }
             SectionRow("قانونى", "سياسة الخصوصية والحقوق") { onOpen("legal") }
         }
         item {
@@ -140,7 +168,7 @@ fun HomeScreen(
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Navy) {
-    Card(modifier) {
+    Card(modifier, shape = CardShape, colors = CardDefaults.cardColors(containerColor = CardBg)) {
         Column(Modifier.padding(10.dp)) {
             Text(value, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(label, fontSize = 10.sp, color = Color.Gray)
@@ -150,16 +178,20 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun SectionRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = CardBg)
+    ) {
         Row(
-            Modifier.fillMaxWidth().clickable { onClick() }.padding(12.dp),
+            Modifier.fillMaxWidth().clickable { onClick() }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, fontSize = 11.sp, color = Color.Gray)
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Navy)
+                Text(subtitle, fontSize = 11.sp, color = Muted)
             }
-            Text("‹", fontSize = 20.sp, color = Navy)
+            Text("‹", fontSize = 20.sp, color = Gold)
         }
     }
 }

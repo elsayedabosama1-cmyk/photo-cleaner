@@ -3,6 +3,7 @@ package org.photocleaner.app
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -22,6 +23,27 @@ val Navy = Color(0xFF0E2147)
 val Gold = Color(0xFFC9A968)
 val Danger = Color(0xFFB3261E)
 val Good = Color(0xFF1B6B3A)
+
+/** Neutral surfaces and one accent. The navy/gold brand stays; the background stops shouting. */
+val Bg = Color(0xFFF4F6FA)
+val CardBg = Color(0xFFFFFFFF)
+val Muted = Color(0xFF667085)
+val Line = Color(0xFFE4E8F0)
+
+/** Rounded, quiet cards instead of bordered boxes. */
+val CardShape = RoundedCornerShape(18.dp)
+
+/** One segment of a small segmented control (صور / فيديو / مستندات). */
+@Composable
+fun SegChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Navy else Color(0xFFE8EDF6))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) { Text(label, fontSize = 12.sp, color = if (selected) Color.White else Navy) }
+}
 
 fun bytes(ctx: Context, n: Long): String = Formatter.formatShortFileSize(ctx, n)
 

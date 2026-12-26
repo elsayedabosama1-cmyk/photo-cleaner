@@ -37,7 +37,8 @@ import org.photocleaner.app.core.GroupKind
 
 data class UiGroup(val kind: GroupKind, val members: List<ScanItem>, val bestId: Long, val newestId: Long) {
     val bytes: Long get() = members.sumOf { it.size }
-    val protectedIds: Set<Long> get() = setOf(bestId, newestId)
+    /** The core rule, not a copy of it: the group card, "select all" and the delete path agree. */
+    val protectedIds: Set<Long> get() = core.protectedIds
     val core: Group get() = Group(kind, members.map { it.toCore() }, bestId, newestId)
     /** Stable identity of the group while the scan stays the same. */
     val key: String get() = "${kind.name}:$bestId"
@@ -59,7 +60,11 @@ fun GroupCard(
     val title = if (g.kind == GroupKind.DUPLICATE) "نسخة مطابقة بالبايت" else "نسخ من نفس الصورة"
     val tint = if (g.kind == GroupKind.DUPLICATE) Danger else Gold
     val chosen = g.members.count { it.id in selected && it.id !in excluded }
-    Card(Modifier.fillMaxWidth().padding(10.dp, 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(
+        Modifier.fillMaxWidth().padding(6.dp, 5.dp),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = CardBg)
+    ) {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Chip(title, tint)
@@ -79,7 +84,7 @@ fun GroupCard(
                     PhotoTile(
                         m = m,
                         sel = m.id in selected && m.id !in excluded,
-                        isBest = m.id == g.bestId,
+                        isBest = m.id == g.bestId && g.kind == GroupKind.VERSION,
                         isNewest = m.id == g.newestId,
                         isExcluded = m.id in excluded,
                         // A protected member is not a choice the user can make here. The delete
@@ -92,14 +97,18 @@ fun GroupCard(
             }
             if (g.kind == GroupKind.VERSION) {
                 Spacer(Modifier.height(6.dp))
+                Text(Explain.whyBest(g.core), fontSize = 11.sp, color = Good)
                 Text(
-                    "الأحدث تعديلًا محمي ومش بيتحدد. الفرق بين النسخ ظاهر تحت كل صورة.",
+                    "بنحتفظ بالأفضل جودة، وبنحمي كمان الأحدث تعديلًا لو المجموعة فيها ٣ نسخ أو أكتر. الفرق بين النسخ ظاهر تحت كل صورة.",
                     fontSize = 11.sp, color = Color.Gray
                 )
             }
             if (g.kind == GroupKind.DUPLICATE) {
                 Spacer(Modifier.height(6.dp))
-                Text(Explain.whyBest(g.core), fontSize = 11.sp, color = Good)
+                Text(
+                    "دي نفس الملف بالبايت. بنحتفظ بنسخة واحدة (الأحدث) والباقي بيتحذف.",
+                    fontSize = 11.sp, color = Good
+                )
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -143,12 +152,12 @@ fun PhotoTile(
             }
         }
     }
-    Column(Modifier.width(132.dp)) {
+    Column(Modifier.width(136.dp)) {
         Box(
             Modifier
-                .height(132.dp)
+                .height(136.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFFE7ECF5))
                 .clickable { onOpen() }
         ) {
@@ -167,10 +176,9 @@ fun PhotoTile(
                 if (isExcluded) Chip("مستبعد", Danger, Color(0xDD000000))
             }
         }
-        Spacer(Modifier.height(3.dp))
-        Text("${dimsText(m.w, m.h)} • ${bytes(ctx, m.size)}", fontSize = 10.sp, color = Color.DarkGray)
-        Text("جودة ${(m.quality * 100).toInt()}٪", fontSize = 10.sp, color = Navy)
-        Text(dayTime(m.modified), fontSize = 9.sp, color = Color.Gray, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text("${dimsText(m.w, m.h)} • ${bytes(ctx, m.size)}", fontSize = 10.sp, color = Navy)
+        Text(dayTime(m.modified), fontSize = 9.sp, color = Muted, maxLines = 1)
     }
 }
 
@@ -296,7 +304,7 @@ fun SideBySideDialog(
                     fontSize = 11.sp, color = Color.DarkGray
                 )
                 Text(
-                    "الأفضل وآخر تعديل محميين. أي صورة تستبعدها مش هتتحذف ومش هتدخل الحساب.",
+                    "بنحتفظ بنسخة واحدة على الأقل من كل مجموعة. أي صورة تستبعدها مش هتتحذف ومش هتدخل الحساب.",
                     fontSize = 10.sp, color = Color.Gray
                 )
                 Spacer(Modifier.height(6.dp))

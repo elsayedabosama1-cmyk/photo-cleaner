@@ -39,7 +39,27 @@ data class Group(
     val bestId: Long,
     val newestId: Long
 ) {
-    val protectedIds: Set<Long> get() = setOf(bestId, newestId)
+    /**
+     * The copy the app always keeps.
+     *
+     * Byte-identical copies are the same picture, so "best quality" says nothing about them and the
+     * newest is the keeper. For versions the highest quality wins.
+     */
+    val keeperId: Long get() = if (kind == GroupKind.DUPLICATE) newestId else bestId
+
+    /**
+     * What a delete may not touch: the keeper, plus the newest edit when the group has a third file
+     * to give. A two-file group always leaves one file the user can delete — otherwise a pair whose
+     * best quality and newest edit are different files could never be cleaned at all.
+     */
+    val protectedIds: Set<Long>
+        get() {
+            val out = HashSet<Long>()
+            out.add(keeperId)
+            if (kind == GroupKind.VERSION && newestId != keeperId && members.size >= 3) out.add(newestId)
+            return out
+        }
+
     val deletable: List<Item> get() = members.filter { it.id !in protectedIds }
 }
 
