@@ -26,12 +26,18 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.Color
@@ -58,8 +64,15 @@ class MainActivity : ComponentActivity() {
             var dark by remember { mutableStateOf(false) }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(
-                    colorScheme = if (dark) darkColorScheme(primary = Gold, secondary = Navy)
-                    else lightColorScheme(primary = Navy, secondary = Gold)
+                    colorScheme = if (dark)
+                        darkColorScheme(
+                            primary = Gold, secondary = Navy,
+                            background = Color(0xFF0B1220), surface = Color(0xFF141C2E)
+                        )
+                    else lightColorScheme(
+                        primary = Navy, secondary = Gold,
+                        background = Bg, surface = CardBg
+                    )
                 ) { App(dark = dark, onTheme = { dark = !dark }) }
             }
         }
@@ -72,6 +85,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { AppDb.of(ctx).dao() }
+    val prefs = remember { ctx.getSharedPreferences("pc_app", android.content.Context.MODE_PRIVATE) }
+    // What the app has already freed for the user, kept across restarts so the number only grows.
+    var freedTotal by remember { mutableStateOf(prefs.getLong("freed_bytes", 0L)) }
 
     var items by remember { mutableStateOf<List<ScanItem>>(emptyList()) }
     var groups by remember { mutableStateOf<List<UiGroup>>(emptyList()) }
@@ -93,6 +109,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     var refScores by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var refExact by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var sort by remember { mutableStateOf(0) } // 0 newest, 1 largest, 2 best quality
+    // Which part of the library the Library tab is showing: image | video | doc.
+    var libraryMode by remember { mutableStateOf("image") }
     var filter by remember { mutableStateOf(FilterState()) }
     var showFilters by remember { mutableStateOf(false) }
     // Set by doDelete, read by the trash callback: how many selected files a group protects.
@@ -124,7 +142,6 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
 
     LaunchedEffect(Unit) {
         reload()
-        val prefs = ctx.getSharedPreferences("pc_app", android.content.Context.MODE_PRIVATE)
         if (!prefs.getBoolean("intro_seen", false)) {
             intro = true
             prefs.edit().putBoolean("intro_seen", true).apply()
@@ -253,12 +270,16 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 })
                 dao.deleteItems(ids)
                 dao.addLog(LogRow(at = now, action = "حذف للسلة", detail = "${list.size} صورة", bytes = list.sumOf { it.size }))
+                val freed = list.sumOf { it.size }
+                freedTotal += freed
+                prefs.edit().putLong("freed_bytes", freedTotal).apply()
                 rebuildGroups()
                 reload()
                 selected = emptySet()
                 msg = (if (trashed.size == list.size)
                     "اتنقلت ${list.size} صورة لسلة المعرض. تقدر ترجعها من تبويب «السلة»."
-                else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)") + protectedNote
+                else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)") +
+                    " • وفّرت ${bytes(ctx, freed)}" + protectedNote
             }
         } else pending = emptyList()
     }
@@ -300,11 +321,11 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         val chosen = wanted.filter { it.id in allowed }
         val protectedSkipped = wanted.size - chosen.size
         protectedNote =
-            if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (الأفضل جودة أو الأحدث تعديلًا)" else ""
+            if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (النسخة اللي بنحتفظ بيها في مجموعته)" else ""
         confirmDelete = false
         if (chosen.isEmpty()) {
             if (protectedSkipped > 0) {
-                msg = "مفيش حاجة اتحذفت: كل اللي محدد محمي في مجموعته (الأفضل جودة أو الأحدث تعديلًا)."
+                msg = "مفيش حاجة اتحذفت: كل اللي محدد هو النسخة اللي بنحتفظ بيها في مجموعته."
             }
             return
         }
@@ -421,6 +442,20 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         }
     }
 
+    /** One place that turns a section name into the right screen or picker. */
+    fun openTarget(target: String) {
+        when {
+            target == "ref" -> pickLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+            target.startsWith("lib:") -> {
+                libraryMode = target.removePrefix("lib:")
+                screen = "library"
+            }
+            else -> screen = target
+        }
+    }
+
     val nowMs = System.currentTimeMillis()
     val shown = remember(items, filter) { items.filter { filter.matches(it, nowMs) } }
     val shownIds = remember(shown) { shown.map { it.id }.toHashSet() }
@@ -433,12 +468,41 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     val folderNames = remember(items) {
         items.map { it.folder }.filter { it.isNotBlank() }.distinct().take(30)
     }
+    // The buckets the Cleaning tab leads with, all read straight off the scan.
+    val shotsList = remember(items) { items.filter { it.shot }.sortedByDescending { it.modified } }
+    val blurryList = remember(items) {
+        items.filter { it.kind == "image" && !it.shot && it.qSharp < 0.30 }.sortedBy { it.qSharp }
+    }
+    val bigVideoList = remember(items) {
+        items.filter { it.kind == "video" }.sortedByDescending { it.size }
+    }
 
     if (showFilters) {
         FilterSheet(filter, folderNames, { filter = it }, { showFilters = false })
     }
 
+    // The four destinations of the bottom bar. Sub-screens (a group list, a comparison, the
+    // about pages) are full screens with a back button and no bar, as Android's guidance asks.
+    val tabScreens = setOf("home", "clean", "library", "trash")
+    val currentTab = when (screen) {
+        "clean", "dup", "ver", "shots", "blurry", "bigvideo" -> 1
+        "library", "images", "video", "docs" -> 2
+        "trash" -> 3
+        else -> 0
+    }
+
     Scaffold(
+        containerColor = Bg,
+        bottomBar = {
+            if (screen in tabScreens) {
+                NavigationBar(containerColor = CardBg, tonalElevation = 2.dp) {
+                    NavItem("الرئيسية", Icons.Filled.Home, currentTab == 0) { screen = "home"; selected = emptySet() }
+                    NavItem("التنظيف", Icons.Filled.Star, currentTab == 1) { screen = "clean"; selected = emptySet() }
+                    NavItem("المكتبة", Icons.Filled.List, currentTab == 2) { screen = "library"; selected = emptySet() }
+                    NavItem("السلة", Icons.Filled.Delete, currentTab == 3) { screen = "trash"; selected = emptySet() }
+                }
+            }
+        },
         topBar = {
             Box(Modifier.fillMaxWidth().background(Navy).padding(14.dp, 30.dp, 14.dp, 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -477,15 +541,11 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "privacy" -> PrivacyScreen(onBack = { screen = "legal" })
                 "terms" -> TermsScreen(onBack = { screen = "legal" })
                 "home" -> HomeScreen(
-                    items, groups, trashRows, scanning, prog,
+                    items, groups, trashRows, scanning, prog, freedTotal,
                     onScanImages = { permLauncher.launch(perm) },
                     onScanVideo = { videoPermLauncher.launch(videoPerm) },
                     onPickDocs = { treeLauncher.launch(null) },
-                    onOpen = { target ->
-                        if (target == "ref") pickLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        ) else screen = target
-                    }
+                    onOpen = { target -> openTarget(target) }
                 )
                 "dup" -> GroupList(
                     groups = shownGroups.filter { it.kind == GroupKind.DUPLICATE },
@@ -575,10 +635,97 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     }
                 })
                 "log" -> LogScreen(logRows)
+                "clean" -> CleanScreen(
+                    savings = snapshot.savings,
+                    scanned = items.isNotEmpty(),
+                    dupGroups = groups.count { it.kind == GroupKind.DUPLICATE },
+                    dupBytes = groups.filter { it.kind == GroupKind.DUPLICATE }.sumOf { it.bytes },
+                    verGroups = groups.count { it.kind == GroupKind.VERSION },
+                    verBytes = groups.filter { it.kind == GroupKind.VERSION }.sumOf { it.bytes },
+                    shotsCount = shotsList.size,
+                    shotsBytes = shotsList.sumOf { it.size },
+                    blurryCount = blurryList.size,
+                    blurryBytes = blurryList.sumOf { it.size },
+                    bigVideoCount = bigVideoList.size,
+                    bigVideoBytes = bigVideoList.sumOf { it.size },
+                    onOpen = { target -> openTarget(target) }
+                )
+                "library" -> Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SegChip("صور", libraryMode == "image") { libraryMode = "image" }
+                        SegChip("فيديو", libraryMode == "video") { libraryMode = "video" }
+                        SegChip("مستندات", libraryMode == "doc") { libraryMode = "doc" }
+                    }
+                    when (libraryMode) {
+                        "video" -> VideoGrid(
+                            shown.filter { it.kind == "video" }, selected,
+                            onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                            onSelectAll = {
+                                selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds }
+                                    .map { it.id }.toSet()
+                            },
+                            onClear = { selected = emptySet() },
+                            onOpen = { compare = it }
+                        )
+                        "doc" -> DocsScreen(
+                            shown.filter { it.kind == "doc" }, selected,
+                            onPickFolder = { treeLauncher.launch(null) },
+                            onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                            onSelectAll = {
+                                selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds }
+                                    .map { it.id }.toSet()
+                            },
+                            onClear = { selected = emptySet() }
+                        )
+                        else -> PhotoGrid(
+                            shown.filter { it.kind == "image" }, selected, sort, { sort = it },
+                            onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                            onSelectAll = {
+                                selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds }
+                                    .map { it.id }.toSet()
+                            },
+                            onClear = { selected = emptySet() },
+                            onOpen = { compare = it }
+                        )
+                    }
+                }
+                "shots" -> PhotoGrid(
+                    shotsList, selected, sort, { sort = it },
+                    onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                    onSelectAll = { selected = shotsList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onClear = { selected = emptySet() },
+                    onOpen = { compare = it }
+                )
+                "blurry" -> PhotoGrid(
+                    blurryList, selected, sort, { sort = it },
+                    onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                    onSelectAll = { selected = blurryList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onClear = { selected = emptySet() },
+                    onOpen = { compare = it }
+                )
+                "bigvideo" -> VideoGrid(
+                    bigVideoList, selected,
+                    onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
+                    onSelectAll = { selected = bigVideoList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onClear = { selected = emptySet() },
+                    onOpen = { compare = it }
+                )
+                "account" -> AccountScreen(
+                    signedInAs = null,
+                    onSignIn = {
+                        msg = "تسجيل الدخول بجوجل محتاج معرّف OAuth من المطوّر ولسه مش مضاف. " +
+                            "التطبيق شغال بالكامل من غيره، ومفيش حاجة بتترفع."
+                    },
+                    onSignOut = {},
+                    onBack = { screen = "home" }
+                )
                 else -> ChatScreen(snapshot)
             }
             val deletableNow = deletable(selected)
-            if (deletableNow.isNotEmpty() && screen != "trash" && screen != "home") {
+            if (deletableNow.isNotEmpty() && screen != "trash" && screen != "home" && screen != "clean" && screen != "account") {
                 val chosen = deletableNow
                 Button(
                     onClick = { confirmDelete = true },
@@ -623,7 +770,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                             fontSize = 12.sp, color = Gold)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("الأفضل جودة والأحدث تعديلًا في كل مجموعة محميين ومش داخلين الحذف.",
+                    Text("كل مجموعة بنحتفظ منها بنسخة واحدة على الأقل — الباقي هو اللي بيتحذف.",
                         fontSize = 11.sp, color = Color.Gray)
                     if (!supported) {
                         Spacer(Modifier.height(6.dp))
@@ -764,9 +911,9 @@ private fun PhotoGrid(
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = PaddingValues(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(sorted, key = { it.id }) { m ->
                 PhotoTile(m, m.id in selected, false, false, false, { onToggle(m.id) }, { onOpen(m) })
@@ -1051,4 +1198,21 @@ private fun toggleExcluded(
     val next = if (id in cur) cur - id else cur + id
     if (id in next) onExcluded()
     return map + (g.key to next)
+}
+
+/** One destination in the bottom bar. Text and icon only, so it reads at any font scale. */
+@Composable
+private fun RowScope.NavItem(
+    label: String,
+    icon: ImageVector,
+    selectedNow: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationBarItem(
+        selected = selectedNow,
+        onClick = onClick,
+        icon = { Icon(icon, contentDescription = label) },
+        label = { Text(label, fontSize = 11.sp) },
+        alwaysShowLabel = true
+    )
 }
