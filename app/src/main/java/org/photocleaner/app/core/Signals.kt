@@ -131,6 +131,73 @@ object Signals {
         return out
     }
 
+    /**
+     * Structure at a resolution the 9x8 hash cannot see: a 24x24 grid of mean luma, normalised to
+     * mean 0 and unit variance so brightness and contrast changes drop out.
+     *
+     * The 9x8 hash answers "is the light/dark pattern the same?" and that is all it answers. Two
+     * different phone screenshots share the same pattern - a header, a background, rows of text -
+     * so the hash calls them equal. This grid keeps the rows and the gaps between glyphs, which is
+     * what actually differs between two screens.
+     */
+    const val STRUCT_GRID = 24
+
+    fun structure(p: Pixels): FloatArray {
+        val g = STRUCT_GRID
+        val raw = DoubleArray(g * g)
+        for (ty in 0 until g) {
+            val y0 = ty * p.h / g
+            val y1 = maxOf(y0 + 1, (ty + 1) * p.h / g)
+            for (tx in 0 until g) {
+                val x0 = tx * p.w / g
+                val x1 = maxOf(x0 + 1, (tx + 1) * p.w / g)
+                var sum = 0.0
+                var n = 0
+                for (y in y0 until y1) {
+                    val row = y * p.w
+                    for (x in x0 until x1) {
+                        sum += luma(p.argb[row + x])
+                        n++
+                    }
+                }
+                raw[ty * g + tx] = sum / n
+            }
+        }
+        var mean = 0.0
+        for (v in raw) mean += v
+        mean /= raw.size
+        var variance = 0.0
+        for (v in raw) variance += (v - mean) * (v - mean)
+        val sd = kotlin.math.sqrt(variance / raw.size).coerceAtLeast(1e-6)
+        return FloatArray(raw.size) { ((raw[it] - mean) / sd).toFloat() }
+    }
+
+    /** Mean absolute difference between two structures, in standard deviations. 0 = same picture. */
+    fun structDistance(a: FloatArray?, b: FloatArray?): Double? {
+        if (a == null || b == null || a.isEmpty() || a.size != b.size) return null
+        var sum = 0.0
+        for (i in a.indices) sum += kotlin.math.abs(a[i] - b[i])
+        return sum / a.size
+    }
+
+    /**
+     * Share of pixels that are almost white or almost black: the flat background a screenshot or a
+     * photographed document is made of. A camera picture is close to zero.
+     */
+    fun flatShare(p: Pixels): Double {
+        var flat = 0
+        for (c in p.argb) {
+            val v = luma(c)
+            if (v >= 240.0 || v <= 20.0) flat++
+        }
+        return flat.toDouble() / p.argb.size
+    }
+
+    /** Screenshots and document photos: flat background, thin dark marks, same layout every time. */
+    const val FLAT_SHARE = 0.55
+
+    fun looksLikeScreenshot(p: Pixels): Boolean = flatShare(p) >= FLAT_SHARE
+
     /** 16-bin luma histogram, normalised. Kept apart from the chroma signal on purpose. */
     fun lumaHistogram(p: Pixels): FloatArray {
         val bins = FloatArray(LUMA_BINS)
