@@ -417,33 +417,92 @@ fun main() {
     check("a resized screenshot is left for the user, not auto-grouped", !Matcher.isVersion(shotAItem, shotSmall),
         "hd=" + Signals.hamming(shotAItem.hash, shotSmall.hash))
 
-    // 11. The protection is a rule of the delete path, not of a checkbox.
+    // 11. The protection is a rule of the delete path, not of a checkbox: every group keeps one
+    // copy, and no group is ever left with nothing to delete.
     val pBase = photoLike(1200, 900, 71)
     val qBase = photoLike(1200, 900, 72)
     val gItems = listOf(
-        itemOf(pBase, 2_001, "p1", modified = 900, quality = 0.9),
-        itemOf(resize(pBase, 900, 675), 2_002, "p2", modified = 800, quality = 0.4),
-        itemOf(qBase, 2_003, "q1", modified = 700, quality = 0.5),
-        itemOf(brighten(qBase, 8), 2_004, "q2", modified = 600, quality = 0.7)
+        itemOf(pBase, 2_001, "p1", modified = 900),
+        itemOf(resize(pBase, 900, 675), 2_002, "p2", modified = 800),
+        itemOf(qBase, 2_003, "q1", modified = 700),
+        itemOf(brighten(qBase, 8), 2_004, "q2", modified = 600)
     )
     val pGroups = Matcher.groups(gItems)
     check("the protection test has two groups to work with", pGroups.size == 2, "got ${pGroups.size}")
     if (pGroups.size == 2) {
         val prot = Protection.protectedIds(pGroups)
-        check("every group protects both its best and its newest",
-            pGroups.all { it.bestId in prot && it.newestId in prot }, "ids=$prot")
+        check("every group protects its keeper", pGroups.all { it.keeperId in prot }, "ids=$prot")
+        check("every group still has a file the user can delete",
+            pGroups.all { it.deletable.isNotEmpty() },
+            "deletable=" + pGroups.map { g -> g.deletable.map { it.id } })
         val all = gItems.map { it.id }.toSet()
         check("a fully selected library keeps every protected file",
             Protection.deletable(all, pGroups) == all - prot,
             "left=" + Protection.deletable(all, pGroups))
-        check("selecting only the best quality deletes nothing",
-            Protection.deletable(setOf(pGroups[0].bestId), pGroups).isEmpty())
-        check("selecting only the newest deletes nothing",
-            Protection.deletable(setOf(pGroups[0].newestId), pGroups).isEmpty())
         check("the protected count is reported", Protection.blockedCount(all, pGroups) == prot.size)
         val unprotected = all - prot
         check("files outside a group's protection are still deletable",
             unprotected.isEmpty() || Protection.deletable(setOf(unprotected.first()), pGroups) == setOf(unprotected.first()))
+    }
+
+    // 11b. The deadlock behind "works but isn't convincing": a two-file group whose best quality
+    // and newest edit are different files used to protect both, so nothing in it could be deleted.
+    val pairBase = photoLike(1200, 900, 73)
+    val pair = listOf(
+        itemOf(blur(pairBase, 1), 3_001, "pair-newest-blurry", modified = 900),
+        itemOf(pairBase, 3_002, "pair-best-sharp", modified = 800)
+    )
+    val pairGroups = Matcher.groups(pair)
+    check("a two-file version group is one group",
+        pairGroups.size == 1 && pairGroups[0].members.size == 2,
+        "got ${pairGroups.map { g -> g.members.map { it.id } }}")
+    if (pairGroups.size == 1) {
+        val pg = pairGroups[0]
+        check("the pair's best and newest are different files", pg.bestId != pg.newestId,
+            "best=${pg.bestId} newest=${pg.newestId}")
+        check("a pair with best != newest protects exactly one file", pg.protectedIds.size == 1,
+            "ids=${pg.protectedIds}")
+        check("the keeper of a version pair is the better copy", pg.protectedIds == setOf(pg.bestId),
+            "ids=${pg.protectedIds} best=${pg.bestId}")
+        check("a pair with best != newest still leaves one file to delete", pg.deletable.size == 1,
+            "left=" + pg.deletable.map { it.id })
+        check("the leftover of the pair survives the delete path",
+            pg.deletable.isNotEmpty() &&
+                Protection.deletable(setOf(pg.deletable[0].id), pairGroups) == setOf(pg.deletable[0].id))
+    }
+
+    // 11c. Byte-identical copies: one keeper (the newest), the rest deletable.
+    val dupPair = listOf(
+        itemOf(pairBase, 3_011, "dup-same", modified = 900),
+        itemOf(pairBase, 3_012, "dup-same", modified = 800)
+    )
+    val dupPairGroups = Matcher.groups(dupPair)
+    check("a byte-identical pair is one duplicate group",
+        dupPairGroups.size == 1 && dupPairGroups[0].kind == GroupKind.DUPLICATE, "got $dupPairGroups")
+    if (dupPairGroups.size == 1) {
+        val dpg = dupPairGroups[0]
+        check("a byte-identical pair keeps exactly one copy", dpg.protectedIds.size == 1,
+            "ids=${dpg.protectedIds}")
+        check("a byte-identical pair keeps the newest copy", dpg.protectedIds == setOf(dpg.newestId))
+        check("a byte-identical pair leaves one copy to delete", dpg.deletable.size == 1)
+    }
+
+    // 11d. Three or more versions: the newest edit is protected too, and a third file remains.
+    val threeBase = photoLike(1200, 900, 74)
+    val threeItems = listOf(
+        itemOf(blur(threeBase, 1), 3_021, "t-newest-blurry", modified = 900),
+        itemOf(threeBase, 3_022, "t-best-sharp", modified = 800),
+        itemOf(brighten(threeBase, 8), 3_023, "t-third", modified = 700)
+    )
+    val threeGroups = Matcher.groups(threeItems)
+    check("three versions are one group",
+        threeGroups.size == 1 && threeGroups[0].members.size == 3,
+        "got ${threeGroups.map { g -> g.members.map { it.id } }}")
+    if (threeGroups.size == 1 && threeGroups[0].members.size == 3) {
+        val tg3 = threeGroups[0]
+        check("a three-file group protects the best and the newest",
+            tg3.protectedIds == setOf(tg3.bestId, tg3.newestId), "ids=${tg3.protectedIds}")
+        check("a three-file group leaves the third file deletable", tg3.deletable.size == 1)
     }
 
     // 12. The update check: the decision runs without Android or a JSON library.
