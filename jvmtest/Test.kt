@@ -1,4 +1,5 @@
 import org.photocleaner.app.core.*
+import org.photocleaner.app.UpdateLogic
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -115,13 +116,58 @@ fun tileShuffle(p: Pixels, tiles: Int): Pixels {
     }
 }
 
+/**
+ * A phone screenshot: flat background, a dark header, and rows of text drawn as dark strokes.
+ * The number of dark pixels is made exactly equal in every 9x8 cell, so the 64-bit luma hash of two
+ * of these is identical - which is precisely why 15 of 15 screenshot pairs used to be grouped as
+ * "copies of the same picture". Only the placement of the strokes differs.
+ */
+fun screenshot(w: Int, h: Int, seed: Int): Pixels {
+    val rnd = Random(seed.toLong())
+    val gw = 9
+    val gh = 8
+    val dark = BooleanArray(w * h)
+    val perCell = 900
+    for (cy in 0 until gh) for (cx in 0 until gw) {
+        val x0 = cx * w / gw
+        val x1 = (cx + 1) * w / gw
+        val y0 = cy * h / gh
+        val y1 = maxOf(y0 + 1, (cy + 1) * h / gh)
+        val picked = LinkedHashSet<Int>()
+        // text-like strokes first
+        var guard = 0
+        while (picked.size < perCell && guard < perCell * 20) {
+            guard++
+            val sy = y0 + rnd.nextInt(maxOf(1, y1 - y0))
+            val sx = x0 + rnd.nextInt(maxOf(1, x1 - x0))
+            val len = 6 + rnd.nextInt(18)
+            for (d in 0 until len) {
+                val xx = sx + d
+                if (xx < x1) picked.add(sy * w + xx)
+                if (picked.size >= perCell) break
+            }
+        }
+        // top up so every cell holds exactly the same amount of dark
+        while (picked.size < perCell) {
+            val yy = y0 + rnd.nextInt(maxOf(1, y1 - y0))
+            val xx = x0 + rnd.nextInt(maxOf(1, x1 - x0))
+            picked.add(yy * w + xx)
+        }
+        for (idx in picked) dark[idx] = true
+    }
+    return make(w, h) { x, y ->
+        if (dark[y * w + x]) argb(34, 34, 40) else argb(252, 252, 253)
+    }
+}
+
 fun itemOf(p: Pixels, id: Long, fileHash: String?, modified: Long = 1_000L, takenAt: Long = 0L, quality: Double = 0.5): Item {
     val g = Signals.gray(p, QualityScorer.ANALYSIS, QualityScorer.ANALYSIS)
     val q = QualityScorer.score(g, QualityScorer.ANALYSIS, QualityScorer.ANALYSIS, p.w, p.h)
     return Item(
         id = id, w = p.w, h = p.h, hash = Signals.dHash(p), hist = Signals.histogram(p),
         lum = Signals.lumaHistogram(p), takenAt = takenAt, modified = modified,
-        quality = q.total, size = 1000, fileHash = fileHash, q = q
+        quality = q.total, size = 1000, fileHash = fileHash, q = q,
+        struct = Signals.structure(p), shot = Signals.looksLikeScreenshot(p)
     )
 }
 
@@ -332,6 +378,90 @@ fun main() {
         val burstB = itemOf(shift(photoLike(1200, 900, 604), 8, 6), 955, null, takenAt = 1_700_000_000_900L)
         check("same picture moments apart is grouped", Matcher.isVersion(burstA, burstB))
     }
+
+    // 10. Screenshots: two different screens share a layout, so the hash cannot tell them apart.
+    val shotA = screenshot(1080, 2400, 11)
+    val shotB = screenshot(1080, 2400, 12)
+    val shotC = screenshot(1080, 2400, 13)
+    check("screenshots are recognised as screenshots",
+        Signals.looksLikeScreenshot(shotA) && Signals.looksLikeScreenshot(shotB),
+        "flat=" + Signals.flatShare(shotA))
+    check("a camera picture is not a screenshot", !Signals.looksLikeScreenshot(base),
+        "flat=" + Signals.flatShare(base))
+    val shotAItem = itemOf(shotA, 1_100, "shotA", modified = 300)
+    val shotBItem = itemOf(shotB, 1_101, "shotB", modified = 200)
+    val shotCItem = itemOf(shotC, 1_102, "shotC", modified = 100)
+    check("two different screenshots are not versions", !Matcher.isVersion(shotAItem, shotBItem))
+    // The measured shape of the bug: two screens of the same app come out with the same 64-bit
+    // hash and the same colour signals (a review measured 15 of 15 pairs at distance zero). Force
+    // exactly that here and check the structure gate is what still refuses them.
+    val twinA = shotAItem.copy(hash = shotBItem.hash, hist = shotBItem.hist, lum = shotBItem.lum)
+    val twinB = shotBItem.copy(hash = shotBItem.hash, hist = shotBItem.hist, lum = shotBItem.lum)
+    check("hash and colour alone cannot tell the two screens apart",
+        Signals.hamming(twinA.hash, twinB.hash) == 0 &&
+            Signals.chromaDistance(twinA.hist!!, twinB.hist!!) == 0.0 &&
+            Signals.histDistance(twinA.lum!!, twinB.lum!!) == 0.0,
+        "hd=" + Signals.hamming(twinA.hash, twinB.hash))
+    check("the structure gate refuses them anyway", !Matcher.isVersion(twinA, twinB),
+        "sd=" + Signals.structDistance(twinA.struct, twinB.struct))
+    check("two different screenshots never land in one group",
+        Matcher.groups(listOf(shotAItem, shotBItem, shotCItem)).isEmpty(),
+        "got " + Matcher.groups(listOf(shotAItem, shotBItem, shotCItem)).size)
+    check("the structure grid separates the two screens",
+        (Signals.structDistance(shotAItem.struct, shotBItem.struct) ?: 0.0) > Matcher.SHOT_MAX_STRUCT,
+        "sd=" + Signals.structDistance(shotAItem.struct, shotBItem.struct))
+    val shotAgain = itemOf(shotA, 1_103, "shotA-copy", modified = 250)
+    check("the same screenshot saved twice is a version", Matcher.isVersion(shotAItem, shotAgain),
+        "sd=" + Signals.structDistance(shotAItem.struct, shotAgain.struct))
+    val shotSmall = itemOf(resize(shotA, 540, 1200), 1_104, "shotA-small", modified = 240)
+    check("a resized screenshot is left for the user, not auto-grouped", !Matcher.isVersion(shotAItem, shotSmall),
+        "hd=" + Signals.hamming(shotAItem.hash, shotSmall.hash))
+
+    // 11. The protection is a rule of the delete path, not of a checkbox.
+    val pBase = photoLike(1200, 900, 71)
+    val qBase = photoLike(1200, 900, 72)
+    val gItems = listOf(
+        itemOf(pBase, 2_001, "p1", modified = 900, quality = 0.9),
+        itemOf(resize(pBase, 900, 675), 2_002, "p2", modified = 800, quality = 0.4),
+        itemOf(qBase, 2_003, "q1", modified = 700, quality = 0.5),
+        itemOf(brighten(qBase, 8), 2_004, "q2", modified = 600, quality = 0.7)
+    )
+    val pGroups = Matcher.groups(gItems)
+    check("the protection test has two groups to work with", pGroups.size == 2, "got ${pGroups.size}")
+    if (pGroups.size == 2) {
+        val prot = Protection.protectedIds(pGroups)
+        check("every group protects both its best and its newest",
+            pGroups.all { it.bestId in prot && it.newestId in prot }, "ids=$prot")
+        val all = gItems.map { it.id }.toSet()
+        check("a fully selected library keeps every protected file",
+            Protection.deletable(all, pGroups) == all - prot,
+            "left=" + Protection.deletable(all, pGroups))
+        check("selecting only the best quality deletes nothing",
+            Protection.deletable(setOf(pGroups[0].bestId), pGroups).isEmpty())
+        check("selecting only the newest deletes nothing",
+            Protection.deletable(setOf(pGroups[0].newestId), pGroups).isEmpty())
+        check("the protected count is reported", Protection.blockedCount(all, pGroups) == prot.size)
+        val unprotected = all - prot
+        check("files outside a group's protection are still deletable",
+            unprotected.isEmpty() || Protection.deletable(setOf(unprotected.first()), pGroups) == setOf(unprotected.first()))
+    }
+
+    // 12. The update check: the decision runs without Android or a JSON library.
+    val manifestUrl = "https://github.com/elsayedabosama1-cmyk/apk-releases/releases/tag/x"
+    check("a newer manifest means an update",
+        UpdateLogic.decide(12, "1.5", manifestUrl, 11) is UpdateLogic.Result.Newer)
+    check("the same code means up to date",
+        UpdateLogic.decide(12, "1.5", manifestUrl, 12) is UpdateLogic.Result.Current)
+    check("the published 1.4 entry reads as current on 1.5",
+        UpdateLogic.decide(11, "1.4", manifestUrl, 12) is UpdateLogic.Result.Current)
+    check("a plain http link is refused",
+        UpdateLogic.decide(13, "1.6", "http://github.com/x", 12) is UpdateLogic.Result.Failed)
+    check("a foreign host is refused",
+        UpdateLogic.decide(13, "1.6", "https://evil.example.com/x.apk", 12) is UpdateLogic.Result.Failed)
+    check("the manifest host itself is allowed",
+        UpdateLogic.isSafeReleaseUrl("https://elsayed-app-support.github.io/policies/latest.json"))
+    check("a missing version code is a failure, never 'up to date'",
+        UpdateLogic.decide(0, "?", manifestUrl, 12) is UpdateLogic.Result.Failed)
 
     println(if (failures == 0) "\nALL TESTS PASSED" else "\n$failures TEST(S) FAILED")
     if (failures != 0) System.exit(1)
