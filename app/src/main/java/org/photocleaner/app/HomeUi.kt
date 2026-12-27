@@ -27,7 +27,10 @@ fun HomeScreen(
     trash: List<TrashRow>,
     scanning: Boolean,
     prog: Float,
-    freedTotal: Long,
+    trashedTotal: Long,
+    purgedTotal: Long,
+    quick: QuickStats?,
+    partialAccess: Boolean,
     onScanImages: () -> Unit,
     onScanVideo: () -> Unit,
     onPickDocs: () -> Unit,
@@ -58,11 +61,15 @@ fun HomeScreen(
                         else "من ${groups.size} مجموعة مكرر ونسخ، من غير ما تلمس النسخة اللي بنحتفظ بيها",
                         fontSize = 11.sp, color = Color(0xFFBFD0EA)
                     )
-                    if (freedTotal > 0) {
+                    if (purgedTotal > 0 || trashedTotal > 0) {
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            "وفّرت لحد دلوقتي: ${Answers2.size(ctx, freedTotal)}",
+                        if (purgedTotal > 0) Text(
+                            "فضّيت نهائي: ${Answers2.size(ctx, purgedTotal)}",
                             fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold
+                        )
+                        if (trashedTotal > 0) Text(
+                            "في سلة المعرض (لسه على الجهاز لحد ما تفضّيها): ${Answers2.size(ctx, trashedTotal)}",
+                            fontSize = 11.sp, color = Color(0xFFBFD0EA)
                         )
                     }
                 }
@@ -79,6 +86,23 @@ fun HomeScreen(
                         "الحماية مفعّلة — لا حذف تلقائي، كل عملية حذف تحتاج موافقتك الصريحة",
                         fontSize = 11.sp, color = Good, fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+        if (partialAccess) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4E0))) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "أندرويد مديك جزء من صورك بس",
+                            fontSize = 12.sp, color = Color(0xFF8A5A00), fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "الفحص شغال على الصور اللي اخترتها، مش على المكتبة كلها. اضغط «فحص الصور» " +
+                                "واختار «السماح بالكل» عشان تشوف كل المكرر.",
+                            fontSize = 11.sp, color = Color(0xFF8A5A00)
+                        )
+                    }
                 }
             }
         }
@@ -103,6 +127,14 @@ fun HomeScreen(
             if (scanning) {
                 LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
                 Text("${(prog * 100).toInt()}٪", fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                quick?.let { q ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "من غير تحليل: ${q.screenshots} لقطة شاشة • ${q.exactDupFiles} ملف مكرر بالبايت • " +
+                            "${q.bigVideos} فيديو كبير • ${Answers2.size(ctx, q.imageBytes)} صور",
+                        fontSize = 11.sp, color = Navy
+                    )
+                }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = onScanImages, modifier = Modifier.weight(1f)) { Text("فحص الصور", fontSize = 12.sp) }

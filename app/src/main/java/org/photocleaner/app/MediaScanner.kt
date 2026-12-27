@@ -19,6 +19,22 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+/**
+ * What the scan can say before it decodes a single picture: counts and bytes straight from the
+ * media database, plus the byte-identical twins found by hashing only the sizes that repeat.
+ * The screen shows these while the slow pass runs, so the user never looks at an empty app.
+ */
+data class QuickStats(
+    val images: Int,
+    val imageBytes: Long,
+    val screenshots: Int,
+    val screenshotBytes: Long,
+    val bigVideos: Int,
+    val bigVideoBytes: Long,
+    val exactDupFiles: Int,
+    val exactDupBytes: Long
+)
+
 data class ScanStats(
     val scanned: Int,
     val total: Int,
@@ -41,7 +57,8 @@ object MediaScanner {
     suspend fun scanImages(
         ctx: Context,
         dao: AppDao,
-        onProgress: (done: Int, total: Int) -> Unit
+        onProgress: (done: Int, total: Int) -> Unit,
+        onQuick: (QuickStats) -> Unit = {}
     ): ScanStats = withContext(Dispatchers.IO) {
         val proj = arrayOf(
             MediaStore.Images.Media._ID,
@@ -69,11 +86,44 @@ object MediaScanner {
                 )
             }
         }
+        val startedAt = System.currentTimeMillis()
+
+        // What needs no pixels: a screenshot is named or filed as one, a video's size is in its
+        // row, and a byte-identical twin is found by hashing only the file sizes that repeat.
+        // Published before the slow pass, so the first seconds already show real numbers.
+        val shotsByName = metas.filter { looksNamedScreenshot(it.name, it.folder) }
+        val sizeCount = metas.groupingBy { it.size }.eachCount()
+        val sameSize = metas.filter { (sizeCount[it.size] ?: 0) > 1 }
+        val quickHash = HashMap<Long, String?>()
+        for (m in sameSize) quickHash[m.id] = sha256(ctx, uriOf(m.id))
+        val byHash = HashMap<String, ArrayList<Meta>>()
+        for (m in sameSize) {
+            val h = quickHash[m.id] ?: continue
+            byHash.getOrPut(h) { ArrayList() }.add(m)
+        }
+        var quickDupFiles = 0
+        var quickDupBytes = 0L
+        for (g in byHash.values) if (g.size > 1) {
+            quickDupFiles += g.size
+            quickDupBytes += g.sumOf { it.size }
+        }
+        val bigVideos = bigVideoCount(ctx)
+        onQuick(
+            QuickStats(
+                images = metas.size, imageBytes = metas.sumOf { it.size },
+                screenshots = shotsByName.size, screenshotBytes = shotsByName.sumOf { it.size },
+                bigVideos = bigVideos.first, bigVideoBytes = bigVideos.second,
+                exactDupFiles = quickDupFiles, exactDupBytes = quickDupBytes
+            )
+        )
+
         val known = dao.items().filter { it.kind == "image" }.associateBy { it.id }
         val out = ArrayList<ScanItem>()
         var reused = 0
         var failed = 0
         var done = 0
+        var lastGroupAt = 0
+        val groupEvery = maxOf(400, metas.size / 4)
 
         for (m in metas) {
             val prev = known[m.id]
@@ -97,15 +147,41 @@ object MediaScanner {
             }
             done++
             if (done % 10 == 0) onProgress(done, metas.size)
+            // Groups land while the scan runs, so a scan the system kills still leaves the user
+            // groups to look at instead of an empty screen. The pass is cheap now: shapes and hashes
+            // reject a pair before any histogram is touched.
+            if (out.size >= 200 && done - lastGroupAt >= groupEvery) {
+                lastGroupAt = done
+                val partial = Matcher.groups(out.map { it.toCore() })
+                dao.clearGroups()
+                dao.putGroups(partial.map { g ->
+                    GroupRow(
+                        kind = g.kind.name, bestId = g.bestId, newestId = g.newestId,
+                        memberIds = g.members.joinToString(",") { it.id.toString() },
+                        bytes = g.members.sumOf { it.size }, scanId = startedAt
+                    )
+                })
+                dao.putState(
+                    ScanState(
+                        startedAt = startedAt, finishedAt = 0L, scanned = out.size,
+                        total = metas.size, totalBytes = out.sumOf { it.size }, done = false
+                    )
+                )
+            }
         }
         onProgress(metas.size, metas.size)
 
         // Whole-file SHA-256 only where a byte-identical twin is possible (same size).
-        val sizeCount = out.groupingBy { it.size }.eachCount()
+        val outSizes = out.groupingBy { it.size }.eachCount()
         for (i in out.indices) {
             val it = out[i]
             if (it.fileHash != null) continue
-            if ((sizeCount[it.size] ?: 0) < 2) continue
+            val already = quickHash[it.id]
+            if (already != null) {
+                out[i] = it.copy(fileHash = already)
+                continue
+            }
+            if ((outSizes[it.size] ?: 0) < 2) continue
             val h = sha256(ctx, Uri.parse(it.uri))
             if (h != null) out[i] = it.copy(fileHash = h)
         }
@@ -114,7 +190,7 @@ object MediaScanner {
         if (gone.isNotEmpty()) for (chunk in gone.chunked(500)) dao.deleteItems(chunk)
         for (chunk in out.chunked(BATCH)) dao.putItems(chunk)
 
-        val scanId = System.currentTimeMillis()
+        val scanId = startedAt
         val items = out.map { it.copy(scanId = scanId) }
         // Group over everything that is stored, so a video scan and an image scan do not wipe
         // each other's groups.
@@ -165,6 +241,9 @@ object MediaScanner {
             val q = QualityScorer.of(pixels, if (w > 0) w else bmp.width, if (h > 0) h else bmp.height)
             var when_ = taken
             if (when_ <= 0L) when_ = exifDate(ctx, uri)
+            val shot = Signals.looksLikeScreenshot(pixels)
+            // A screenshot of a photo is only findable through the picture inside its chrome.
+            val box = if (shot) Signals.boxSignals(pixels) else null
             ScanItem(
                 id = id, kind = "image", uri = uri.toString(), name = name, folder = folder,
                 size = size, w = if (w > 0) w else bmp.width, h = if (h > 0) h else bmp.height,
@@ -173,13 +252,44 @@ object MediaScanner {
                 quality = q.total, qSharp = q.sharpness, qExposure = q.exposure,
                 qResolution = q.resolution, qNoise = q.noise,
                 fileHash = null, durationMs = 0, scanId = 0,
-                struct = Signals.structure(pixels), shot = Signals.looksLikeScreenshot(pixels)
+                struct = Signals.structure(pixels), shot = shot,
+                boxHash = box?.first ?: 0L, boxHist = box?.second, boxLum = box?.third
             )
         } catch (e: Exception) {
             null
         } finally {
             bmp?.recycle()
         }
+    }
+
+    /** A file the phone itself calls a screenshot: named like one, or filed in a screenshot folder. */
+    private fun looksNamedScreenshot(name: String, folder: String): Boolean {
+        val n = name.lowercase()
+        val f = folder.lowercase()
+        return n.startsWith("screenshot") || n.startsWith("screen_") || n.contains("screenshot") ||
+            f.contains("screenshot") || f.contains("screenshots") ||
+            f.contains("لقطات") || f.contains("صور الشاشة")
+    }
+
+    /** Videos big enough to matter, from the media database alone. Needs the video permission. */
+    private fun bigVideoCount(ctx: Context): Pair<Int, Long> = try {
+        var n = 0
+        var bytes = 0L
+        ctx.contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Video.Media.SIZE), null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val size = c.getLong(0)
+                if (size >= 100L * 1024L * 1024L) {
+                    n++
+                    bytes += size
+                }
+            }
+        }
+        n to bytes
+    } catch (e: Exception) {
+        0 to 0L
     }
 
     private fun exifDate(ctx: Context, uri: Uri): Long = try {
@@ -228,5 +338,6 @@ fun ScanItem.toCore(): Item = Item(
     id = id, w = w, h = h, hash = hash, hist = hist, lum = lum,
     takenAt = takenAt, modified = modified, quality = quality, size = size,
     fileHash = fileHash, q = Quality(qSharp, qExposure, qResolution, qNoise, 0.0, 0.0, 0.0, 0.0),
-    durationMs = durationMs, frames = frames, struct = struct, shot = shot
+    durationMs = durationMs, frames = frames, struct = struct, shot = shot,
+    boxHash = boxHash, boxHist = boxHist, boxLum = boxLum
 )

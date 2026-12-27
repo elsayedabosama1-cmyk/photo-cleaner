@@ -75,6 +75,14 @@ object TrashManager {
     fun trashRequest(ctx: Context, uris: List<Uri>): IntentSender =
         MediaStore.createTrashRequest(ctx.contentResolver, uris, true).intentSender
 
+    /**
+     * Permanent deletion. The system shows the same consent dialog, but the files leave the device
+     * instead of moving to the trash, which is the only path that actually gives the space back:
+     * trashed media stays on disk until the trash is emptied or the system purges it.
+     */
+    fun deleteRequest(ctx: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createDeleteRequest(ctx.contentResolver, uris).intentSender
+
     fun untrashRequest(ctx: Context, uris: List<Uri>): IntentSender =
         MediaStore.createTrashRequest(ctx.contentResolver, uris, false).intentSender
 
