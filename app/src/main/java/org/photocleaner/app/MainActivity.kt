@@ -86,8 +86,15 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     val scope = rememberCoroutineScope()
     val dao = remember { AppDb.of(ctx).dao() }
     val prefs = remember { ctx.getSharedPreferences("pc_app", android.content.Context.MODE_PRIVATE) }
-    // What the app has already freed for the user, kept across restarts so the number only grows.
-    var freedTotal by remember { mutableStateOf(prefs.getLong("freed_bytes", 0L)) }
+    // Two numbers, never one: what sits in the system trash (still on the device) and what has
+    // actually left it. Merging them is what made "وفّرت X" untrue, because trashed media keeps
+    // taking space until the trash is emptied.
+    var trashedTotal by remember { mutableStateOf(prefs.getLong("trashed_bytes", 0L)) }
+    var purgedTotal by remember { mutableStateOf(prefs.getLong("purged_bytes", 0L)) }
+    // Numbers the scan can publish before it decodes anything.
+    var quick by remember { mutableStateOf<QuickStats?>(null) }
+    // True when Android 14 gave us only the photos the user picked, not the whole library.
+    var partialAccess by remember { mutableStateOf(false) }
 
     var items by remember { mutableStateOf<List<ScanItem>>(emptyList()) }
     var groups by remember { mutableStateOf<List<UiGroup>>(emptyList()) }
@@ -142,6 +149,12 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
 
     LaunchedEffect(Unit) {
         reload()
+        // A scan that the system killed before its last pass leaves pictures with no groups: the
+        // user would see a full library and "٠ مكرر". Rebuild once here instead of asking again.
+        if (items.isNotEmpty() && groups.isEmpty()) {
+            rebuildGroups()
+            reload()
+        }
         if (!prefs.getBoolean("intro_seen", false)) {
             intro = true
             prefs.edit().putBoolean("intro_seen", true).apply()
@@ -187,8 +200,13 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     fun startScan() {
         scanning = true
         prog = 0f
+        quick = null
         scope.launch {
-            val st = MediaScanner.scanImages(ctx, dao) { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
+            val st = MediaScanner.scanImages(
+                ctx, dao,
+                onProgress = { d, t -> prog = if (t == 0) 1f else d.toFloat() / t },
+                onQuick = { q -> quick = q }
+            )
             reload()
             scanning = false
             msg = buildString {
@@ -200,11 +218,40 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         }
     }
 
-    val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
-    else Manifest.permission.READ_EXTERNAL_STORAGE
+    // Android 14 lets a user grant a hand-picked set of photos instead of the whole library. Asking
+    // only for READ_MEDIA_IMAGES puts the app in compatibility mode: it scans those few pictures,
+    // loses even them when it goes to the background, and says nothing. Asking for the selected-
+    // photos permission too makes the partial grant a state we can name and show.
+    val imagePerms: Array<String> = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        )
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
 
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) startScan() else msg = "التطبيق محتاج صلاحية قراءة الصور عشان يفحصها"
+    fun granted(p: String): Boolean =
+        ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { res ->
+        val full = res[Manifest.permission.READ_MEDIA_IMAGES] == true ||
+            res[Manifest.permission.READ_EXTERNAL_STORAGE] == true ||
+            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val partial = !full && (res[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true ||
+            (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)))
+        partialAccess = partial
+        when {
+            full -> startScan()
+            partial -> {
+                msg = "أندرويد مديك الصور اللي اخترتها بس. الفحص هيمشي عليها، ولو عايز المكتبة كلها " +
+                    "اضغط «فحص الصور» تاني واختار «السماح بالكل»."
+                startScan()
+            }
+            else -> msg = "التطبيق محتاج صلاحية قراءة الصور عشان يفحصها"
+        }
     }
 
     fun startVideoScan() {
@@ -270,16 +317,48 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 })
                 dao.deleteItems(ids)
                 dao.addLog(LogRow(at = now, action = "حذف للسلة", detail = "${list.size} صورة", bytes = list.sumOf { it.size }))
-                val freed = list.sumOf { it.size }
-                freedTotal += freed
-                prefs.edit().putLong("freed_bytes", freedTotal).apply()
+                val moved = list.sumOf { it.size }
+                trashedTotal += moved
+                prefs.edit().putLong("trashed_bytes", trashedTotal).apply()
                 rebuildGroups()
                 reload()
                 selected = emptySet()
                 msg = (if (trashed.size == list.size)
-                    "اتنقلت ${list.size} صورة لسلة المعرض. تقدر ترجعها من تبويب «السلة»."
+                    "اتنقلت ${list.size} صورة لسلة المعرض (${bytes(ctx, moved)}). تقدر ترجعها من «السلة»."
                 else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)") +
-                    " • وفّرت ${bytes(ctx, freed)}" + protectedNote
+                    " • المساحة بتتفرّج لما تفضّي السلة أو تختار «فضّي المساحة دلوقتي»" + protectedNote
+            }
+        } else pending = emptyList()
+    }
+
+    var purgeConfirm by remember { mutableStateOf(false) }
+
+    // The only path that gives the space back. Same system consent dialog as the trash request,
+    // but the files leave the device instead of sitting in the trash for thirty days.
+    val purgeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val list = pending
+            pending = emptyList()
+            scope.launch {
+                val ids = list.map { it.id }
+                val now = System.currentTimeMillis()
+                dao.deleteItems(ids)
+                dao.addLog(
+                    LogRow(
+                        at = now, action = "حذف نهائي",
+                        detail = "${list.size} ملف", bytes = list.sumOf { it.size }
+                    )
+                )
+                val gone = list.sumOf { it.size }
+                purgedTotal += gone
+                prefs.edit().putLong("purged_bytes", purgedTotal).apply()
+                rebuildGroups()
+                reload()
+                selected = emptySet()
+                msg = "اتحذف ${list.size} ملف نهائي • فضّيت ${bytes(ctx, gone)} من مساحة الجهاز فعلًا" +
+                    protectedNote
             }
         } else pending = emptyList()
     }
@@ -313,7 +392,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     /** What a delete would actually move: the selection minus everything a group protects. */
     fun deletable(sel: Set<Long>): List<ScanItem> = items.filter { it.id in sel && it.id !in protectedIds }
 
-    fun doDelete() {
+    fun doDelete(permanent: Boolean = false) {
         val wanted = items.filter { it.id in selected }
         val allowed = org.photocleaner.app.core.Protection.deletable(
             wanted.map { it.id }, groups.map { it.core }
@@ -323,6 +402,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         protectedNote =
             if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (النسخة اللي بنحتفظ بيها في مجموعته)" else ""
         confirmDelete = false
+        purgeConfirm = false
         if (chosen.isEmpty()) {
             if (protectedSkipped > 0) {
                 msg = "مفيش حاجة اتحذفت: كل اللي محدد هو النسخة اللي بنحتفظ بيها في مجموعته."
@@ -375,7 +455,10 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 for (it in prep.ok) TrashThumbs.save(ctx, it.id, it.uri)
                 pending = prep.ok
                 val uris = prep.ok.map { Uri.parse(it.uri) }
-                trashLauncher.launch(IntentSenderRequest.Builder(TrashManager.trashRequest(ctx, uris)).build())
+                val request = if (permanent) TrashManager.deleteRequest(ctx, uris)
+                else TrashManager.trashRequest(ctx, uris)
+                val intent = IntentSenderRequest.Builder(request).build()
+                if (permanent) purgeLauncher.launch(intent) else trashLauncher.launch(intent)
             } else {
                 rebuildGroups()
                 reload()
@@ -417,7 +500,10 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             if (items.none { it.kind == "image" }) {
                 msg = "لسه مفيش فحص محفوظ — بفحص صورك الأول وبعد كده بدوّر"
                 scanning = true
-                MediaScanner.scanImages(ctx, dao) { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
+                MediaScanner.scanImages(
+                    ctx, dao,
+                    onProgress = { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
+                )
                 reload()
                 scanning = false
             }
@@ -541,8 +627,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "privacy" -> PrivacyScreen(onBack = { screen = "legal" })
                 "terms" -> TermsScreen(onBack = { screen = "legal" })
                 "home" -> HomeScreen(
-                    items, groups, trashRows, scanning, prog, freedTotal,
-                    onScanImages = { permLauncher.launch(perm) },
+                    items, groups, trashRows, scanning, prog, trashedTotal, purgedTotal, quick,
+                    partialAccess,
+                    onScanImages = { permLauncher.launch(imagePerms) },
                     onScanVideo = { videoPermLauncher.launch(videoPerm) },
                     onPickDocs = { treeLauncher.launch(null) },
                     onOpen = { target -> openTarget(target) }
@@ -779,8 +866,44 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { doDelete() }) { Text("حذف", color = Danger) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") } }
+            confirmButton = {
+                TextButton(onClick = { doDelete(false) }) { Text("انقل للسلة", color = Navy) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmDelete = false; purgeConfirm = true }) {
+                        Text("فضّي المساحة (نهائي)", color = Danger, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") }
+                }
+            }
+        )
+    }
+
+    if (purgeConfirm) {
+        val chosen = deletable(selected)
+        AlertDialog(
+            onDismissRequest = { purgeConfirm = false },
+            title = { Text("حذف نهائي — مفيش رجعة") },
+            text = {
+                Column {
+                    Text("هيتحذف ${chosen.size} ملف نهائي (${bytes(ctx, chosen.sumOf { it.size })}).")
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "ده الحذف الوحيد اللي بيفضّي مساحة الجهاز فعلًا. الملفات مش هتروح للسلة " +
+                            "ومش هينفع ترجعها.",
+                        fontSize = 12.sp, color = Danger
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("لو مش متأكد، ارجع واختار «انقل للسلة».", fontSize = 11.sp, color = Color.Gray)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { purgeConfirm = false; doDelete(true) }) {
+                    Text("احذف نهائي", color = Danger)
+                }
+            },
+            dismissButton = { TextButton(onClick = { purgeConfirm = false }) { Text("إلغاء") } }
         )
     }
 

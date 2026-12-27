@@ -160,14 +160,39 @@ fun screenshot(w: Int, h: Int, seed: Int): Pixels {
     }
 }
 
+/**
+ * A screenshot of a photo: a phone frame with a header, a caption and the picture itself as a dense
+ * block in the middle. This is the "سكرين شوت لصورة" case: the frame's hash, colour mix and shape
+ * say nothing about the picture, so only the content box can find it.
+ */
+fun shotOfPhoto(photo: Pixels, w: Int = 1080, h: Int = 2400): Pixels {
+    val pad = 40
+    val pw = w - 2 * pad
+    val ph = (pw.toDouble() * photo.h / photo.w).toInt()
+    val top = h / 6
+    val small = resize(photo, pw, ph)
+    return make(w, h) { x, y ->
+        when {
+            y >= top && y < top + ph && x >= pad && x < pad + pw ->
+                small.argb[(y - top) * small.w + (x - pad)]
+            y < 120 -> argb(240, 240, 240)
+            y >= top + ph + 40 && y < top + ph + 70 -> argb(120, 120, 120)
+            else -> argb(252, 252, 253)
+        }
+    }
+}
+
 fun itemOf(p: Pixels, id: Long, fileHash: String?, modified: Long = 1_000L, takenAt: Long = 0L, quality: Double = 0.5): Item {
     val g = Signals.gray(p, QualityScorer.ANALYSIS, QualityScorer.ANALYSIS)
     val q = QualityScorer.score(g, QualityScorer.ANALYSIS, QualityScorer.ANALYSIS, p.w, p.h)
+    val shot = Signals.looksLikeScreenshot(p)
+    val box = if (shot) Signals.boxSignals(p) else null
     return Item(
         id = id, w = p.w, h = p.h, hash = Signals.dHash(p), hist = Signals.histogram(p),
         lum = Signals.lumaHistogram(p), takenAt = takenAt, modified = modified,
         quality = q.total, size = 1000, fileHash = fileHash, q = q,
-        struct = Signals.structure(p), shot = Signals.looksLikeScreenshot(p)
+        struct = Signals.structure(p), shot = shot,
+        boxHash = box?.first ?: 0L, boxHist = box?.second, boxLum = box?.third
     )
 }
 
@@ -504,6 +529,45 @@ fun main() {
             tg3.protectedIds == setOf(tg3.bestId, tg3.newestId), "ids=${tg3.protectedIds}")
         check("a three-file group leaves the third file deletable", tg3.deletable.size == 1)
     }
+
+    // 13. A crop is the same picture: the hash moves, the colour layout does not.
+    val cropBase = photoLike(1200, 900, 91)
+    val cropItem = itemOf(cropBase, 4_001, "crop-src", modified = 900)
+    val cropped = itemOf(crop(cropBase, 0.05), 4_002, "crop-5", modified = 800)
+    val cropLayout = if (cropItem.hist != null && cropped.hist != null)
+        Signals.layoutDistance(cropItem.hist, cropped.hist) else null
+    check("a 5% crop is a version", Matcher.isVersion(cropItem, cropped),
+        "hd=" + Signals.hamming(cropItem.hash, cropped.hash) + " layout=" + cropLayout)
+    val otherPhoto = photoLike(1200, 900, 92)
+    val otherCropped = itemOf(crop(otherPhoto, 0.05), 4_003, "other-crop", modified = 700)
+    check("a cropped different photo is not a version",
+        !Matcher.isVersion(cropItem, otherCropped) && !Matcher.isVersion(otherCropped, cropItem))
+
+    // 14. A screenshot of a photo: only the content box can see the picture inside the frame.
+    val shotSrc = photoLike(1200, 800, 93)
+    val shotSrcItem = itemOf(shotSrc, 4_101, "shot-src", modified = 900)
+    val inShot = itemOf(shotOfPhoto(shotSrc), 4_102, "shot-of-photo", modified = 800)
+    check("a screenshot is recognised as a screenshot", inShot.shot, "flat")
+    check("the content box is found inside a screenshot", inShot.boxHash != 0L)
+    check("a screenshot of a photo is a version of that photo", Matcher.isVersion(inShot, shotSrcItem),
+        "boxHd=" + Signals.hamming(inShot.boxHash, shotSrcItem.hash))
+    val shotOther = itemOf(shotOfPhoto(photoLike(1200, 800, 94)), 4_103, "shot-of-other", modified = 700)
+    check("a screenshot of another photo is not a version of this one",
+        !Matcher.isVersion(inShot, shotOther))
+
+    // 15. Grouping finds both new cases, and stays exact while it does.
+    val many = ArrayList<Item>()
+    for (i in 1..120) {
+        many.add(itemOf(photoLike(300, 400, 500 + i), 5_000L + i, "m$i", modified = i.toLong()))
+    }
+    many.add(cropItem)
+    many.add(cropped)
+    many.add(inShot)
+    many.add(shotSrcItem)
+    val manyGroups = Matcher.versions(many)
+    check("a 124-file library groups the crop and the screenshot",
+        manyGroups.size == 2 && manyGroups.all { it.members.size == 2 },
+        "got ${manyGroups.map { g -> g.members.map { it.id } }}")
 
     // 12. The update check: the decision runs without Android or a JSON library.
     val manifestUrl = "https://github.com/elsayedabosama1-cmyk/apk-releases/releases/tag/x"

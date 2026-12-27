@@ -83,7 +83,11 @@ data class ScanItem(
     /** 24x24 normalised luma grid, the structural signal that keeps screenshots apart. */
     val struct: FloatArray? = null,
     /** True for a screenshot or a photographed document. */
-    val shot: Boolean = false
+    val shot: Boolean = false,
+    /** Signals of the content box inside a screenshot: the picture under its chrome. */
+    val boxHash: Long = 0,
+    val boxHist: FloatArray? = null,
+    val boxLum: FloatArray? = null
 )
 
 @Entity(tableName = "groups")
@@ -198,7 +202,7 @@ interface AppDao {
 
 @Database(
     entities = [ScanItem::class, GroupRow::class, TrashRow::class, LogRow::class, ScanState::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(FloatArrayConverter::class, LongArrayConverter::class)

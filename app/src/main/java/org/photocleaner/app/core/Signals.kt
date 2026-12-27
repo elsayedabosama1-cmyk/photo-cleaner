@@ -240,4 +240,99 @@ object Signals {
         if (a <= 0.0 || b <= 0.0) return 1.0
         return kotlin.math.abs(a - b) / maxOf(a, b)
     }
+
+    /**
+     * The densest rectangle of non-flat pixels: the picture inside a screenshot's chrome.
+     *
+     * A screenshot of a photo shares almost nothing with the photo at the whole-frame level - the
+     * frame has white bars, a header and a caption, so the hash, the colour mix and the shape all
+     * move. The picture itself is still there, as a dense block of pixels: rows that are mostly
+     * covered by non-flat pixels, and inside them the columns that are too. One pass for the rows,
+     * one for the columns, so the cost is a thumbnail read and nothing more.
+     *
+     * Returns intArrayOf(x0, y0, x1, y1) with an exclusive end, or null when no block stands out.
+     */
+    fun contentBox(p: Pixels): IntArray? {
+        val hi = 235.0
+        val lo = 20.0
+        val rows = IntArray(p.h)
+        var lit = 0
+        for (y in 0 until p.h) {
+            var n = 0
+            val row = y * p.w
+            for (x in 0 until p.w) {
+                val v = luma(p.argb[row + x])
+                if (v < hi && v > lo) n++
+            }
+            rows[y] = n
+            lit += n
+        }
+        if (lit.toDouble() / (p.w * p.h) < 0.12) return null
+        val band = longestRun(rows, p.w * 0.5) ?: return null
+        val y0 = band.first
+        val y1 = band.second
+        if (y1 - y0 < p.h * 0.12) return null
+        val cols = IntArray(p.w)
+        for (y in y0 until y1) {
+            val row = y * p.w
+            for (x in 0 until p.w) {
+                val v = luma(p.argb[row + x])
+                if (v < hi && v > lo) cols[x]++
+            }
+        }
+        val across = longestRun(cols, (y1 - y0) * 0.5) ?: return null
+        val x0 = across.first
+        val x1 = across.second
+        if (x1 - x0 < p.w * 0.12) return null
+        return intArrayOf(x0, y0, x1, y1)
+    }
+
+    /** The longest run of positions whose count reaches [minCount], as start (inclusive) to end. */
+    private fun longestRun(counts: IntArray, minCount: Double): Pair<Int, Int>? {
+        var best = 0
+        var bestStart = -1
+        var run = 0
+        var start = 0
+        for (i in counts.indices) {
+            if (counts[i] >= minCount) {
+                if (run == 0) start = i
+                run++
+                if (run > best) {
+                    best = run
+                    bestStart = start
+                }
+            } else {
+                run = 0
+            }
+        }
+        if (best == 0 || bestStart < 0) return null
+        return bestStart to bestStart + best
+    }
+
+    /**
+     * The three signals of a screenshot's content box, so a screenshot of a photo can be compared
+     * with that photo. Null when the frame holds no clear block (an ordinary camera picture).
+     */
+    fun boxSignals(p: Pixels): Triple<Long, FloatArray, FloatArray>? {
+        val box = contentBox(p) ?: return null
+        val c = crop(p, box)
+        return Triple(dHash(c), histogram(c), lumaHistogram(c))
+    }
+
+    /** The pixels inside [box] as their own buffer, so the box can be hashed like any picture. */
+    fun crop(p: Pixels, box: IntArray): Pixels {
+        val x0 = box[0]
+        val y0 = box[1]
+        val x1 = box[2].coerceAtMost(p.w)
+        val y1 = box[3].coerceAtMost(p.h)
+        val w = (x1 - x0).coerceAtLeast(1)
+        val h = (y1 - y0).coerceAtLeast(1)
+        val out = IntArray(w * h)
+        for (y in 0 until h) {
+            val src = (y0 + y) * p.w + x0
+            val dst = y * w
+            for (x in 0 until w) out[dst + x] = p.argb[src + x]
+        }
+        return Pixels(w, h, out)
+    }
 }

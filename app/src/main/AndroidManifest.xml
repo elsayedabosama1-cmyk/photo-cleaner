@@ -3,6 +3,9 @@
     <!-- Used by the update check only: one GET for a public version file. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Android 14: lets the user grant a hand-picked set of photos instead of the whole library.
+         Declared so the partial grant is a state the app can see and name, not a silent short scan. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <application
