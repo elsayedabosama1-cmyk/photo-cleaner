@@ -102,6 +102,19 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The APK itself, so a build from a branch can be installed on a phone without publishing
+      # anything: publishing stays tied to main, the artifact does not.
+      - name: Upload the APK for testing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: photo-cleaner-apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Publish signed release
         if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
         env:
