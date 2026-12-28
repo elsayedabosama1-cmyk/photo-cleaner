@@ -5,12 +5,12 @@ plugins {
 }
 android {
     namespace 'org.photocleaner.app'
-    compileSdk 34
+    compileSdk 36
     defaultConfig {
         applicationId 'org.photocleaner.app'
         minSdk 30
-        targetSdk 34
-        versionCode 13
+        targetSdk 36
+        versionCode 14
         versionName '1.6'
     }
     // No key material and no passwords in this file. The release keystore is supplied at build
