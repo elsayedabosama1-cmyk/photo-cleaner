@@ -41,15 +41,15 @@ private fun Bucket(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    title, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    title, fontSize = DsType.body, fontWeight = FontWeight.Bold,
                     color = if (enabled) Navy else Muted
                 )
-                Text(subtitle, fontSize = 11.sp, color = Muted)
+                Text(subtitle, fontSize = DsType.xs, color = Muted)
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(Answers2.size(ctx, bytes), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = accent)
-                Text(if (count == 0) "مفيش" else "$count", fontSize = 11.sp, color = Muted)
+                Text(Answers2.size(ctx, bytes), fontSize = DsType.sm, fontWeight = FontWeight.Bold, color = accent)
+                Text(if (count == 0) "مفيش" else "$count", fontSize = DsType.xs, color = Muted)
             }
         }
     }
@@ -71,22 +71,22 @@ fun CleanScreen(
         item {
             Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = Navy)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("قابل للتوفير", fontSize = 12.sp, color = Color(0xFFBFD0EA))
+                    Text("قابل للتوفير", fontSize = DsType.sm, color = DsColor.onBrandMuted)
                     Text(
-                        Answers2.size(ctx, savings), fontSize = 30.sp,
+                        Answers2.size(ctx, savings), fontSize = DsType.h1,
                         fontWeight = FontWeight.Bold, color = Gold, maxLines = 1
                     )
                     Text(
                         if (scanned) "من غير ما تلمس النسخة اللي بنحتفظ بيها في كل مجموعة"
                         else "ابدأ الفحص من الرئيسية، والرقم ده هو اللي هتقدر توفره",
-                        fontSize = 11.sp, color = Color(0xFFBFD0EA)
+                        fontSize = DsType.xs, color = DsColor.onBrandMuted
                     )
                 }
             }
         }
         item {
             Spacer(Modifier.height(12.dp))
-            Text("ابدأ من الأسهل والأكبر أثر", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Navy)
+            Text("ابدأ من الأسهل والأكبر أثر", fontSize = DsType.sm, fontWeight = FontWeight.Bold, color = Navy)
             Spacer(Modifier.height(4.dp))
         }
         item {
@@ -129,7 +129,7 @@ fun CleanScreen(
             Spacer(Modifier.height(10.dp))
             Text(
                 "كل الفحص والحذف على جهازك: مفيش رفع، مفيش حساب، ومفيش حذف من غير موافقتك.",
-                fontSize = 11.sp, color = Muted
+                fontSize = DsType.xs, color = Muted
             )
         }
     }
@@ -142,30 +142,30 @@ fun CleanScreen(
 @Composable
 fun AccountScreen(signedInAs: String?, onSignIn: () -> Unit, onSignOut: () -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Bg).padding(14.dp)) {
-        Text("الحساب", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Navy)
+        Text("الحساب", fontSize = DsType.h3, fontWeight = FontWeight.Bold, color = Navy)
         Spacer(Modifier.height(8.dp))
         Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = CardBg)) {
             Column(Modifier.padding(14.dp)) {
                 Text(
                     if (signedInAs == null) "بتستخدم التطبيق من غير حساب" else "مسجل دخول: $signedInAs",
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Navy
+                    fontSize = DsType.body, fontWeight = FontWeight.Bold, color = Navy
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "الفحص والحذف والاسترجاع شغالين بالكامل من غير حساب، وكل حاجة على جهازك.",
-                    fontSize = 12.sp, color = Muted
+                    fontSize = DsType.sm, color = Muted
                 )
             }
         }
         Spacer(Modifier.height(10.dp))
         Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = CardBg)) {
             Column(Modifier.padding(14.dp)) {
-                Text("الحساب بيعمل إيه؟", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Navy)
+                Text("الحساب بيعمل إيه؟", fontSize = DsType.sm, fontWeight = FontWeight.Bold, color = Navy)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "مزامنة إعداداتك بس بين أجهزتك: المجلدات المحمية، الصور اللي استبعدتها، وآخر فحص. " +
                         "مفيش صورة ولا اسم ملف ولا بصمة صورة بتترفع.",
-                    fontSize = 12.sp, color = Muted
+                    fontSize = DsType.sm, color = Muted
                 )
                 Spacer(Modifier.height(10.dp))
                 if (signedInAs == null) {
@@ -182,7 +182,7 @@ fun AccountScreen(signedInAs: String?, onSignIn: () -> Unit, onSignOut: () -> Un
         Spacer(Modifier.height(10.dp))
         Text(
             "مفيش باسورد جوه التطبيق، ومفيش رفع لأي صورة، والتطبيق شغال زي ما هو لو سجلت خروج.",
-            fontSize = 11.sp, color = Muted
+            fontSize = DsType.xs, color = Muted
         )
         Spacer(Modifier.weight(1f))
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("رجوع") }
