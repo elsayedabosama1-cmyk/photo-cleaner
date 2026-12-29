@@ -10,8 +10,8 @@ android {
         applicationId 'org.photocleaner.app'
         minSdk 30
         targetSdk 36
-        versionCode 14
-        versionName '1.6'
+        versionCode 15
+        versionName '1.7'
     }
     // No key material and no passwords in this file. The release keystore is supplied at build
     // time: PC_KEYSTORE_PATH / PC_KEYSTORE_PASSWORD / PC_KEY_ALIAS / PC_KEY_PASSWORD, from the
