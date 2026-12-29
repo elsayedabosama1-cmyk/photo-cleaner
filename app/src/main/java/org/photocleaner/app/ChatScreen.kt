@@ -137,21 +137,21 @@ fun ChatScreen(snapshot: Snapshot) {
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().background(Color(0xFFEFF3FA)).padding(8.dp),
+            Modifier.fillMaxWidth().background(DsColor.surface2).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     if (modelReady) "الموديل: مستورد (${Answers.size(ModelStore.modelSize(ctx))})" else "الموديل: مش مستورد — الأسئلة المحسوبة شغالة عادي",
-                    fontSize = 11.sp, color = Navy, fontWeight = FontWeight.Bold
+                    fontSize = DsType.xs, color = Navy, fontWeight = FontWeight.Bold
                 )
                 Text(
                     if (ModelStore.IN_APP_DOWNLOAD) "التحميل من التطبيق: مفعّل" else "التحميل: استيراد يدوي فقط (بدون إنترنت)",
-                    fontSize = 10.sp, color = Color.Gray
+                    fontSize = DsType.xs, color = Color.Gray
                 )
             }
             TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing) {
-                Text(if (importing) "بيستورد… ${importedMb}م" else "استورد موديل", fontSize = 11.sp)
+                Text(if (importing) "بيستورد… ${importedMb}م" else "استورد موديل", fontSize = DsType.xs)
             }
         }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(10.dp)) {
@@ -164,18 +164,18 @@ fun ChatScreen(snapshot: Snapshot) {
                         Modifier
                             .widthIn(max = 300.dp)
                             .background(
-                                if (m.fromUser) Color(0xFFDDE6F5) else Color(0xFFFFF6E0),
+                                if (m.fromUser) DsColor.brandSoft else DsColor.warningSoft,
                                 RoundedCornerShape(10.dp)
                             )
                             .padding(10.dp)
-                    ) { Text(m.text, fontSize = 13.sp) }
+                    ) { Text(m.text, fontSize = DsType.sm) }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
-                placeholder = { Text("اسأل عن ملفاتك…", fontSize = 12.sp) },
+                placeholder = { Text("اسأل عن ملفاتك…", fontSize = DsType.sm) },
                 modifier = Modifier.weight(1f), singleLine = true
             )
             Spacer(Modifier.width(6.dp))
