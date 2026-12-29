@@ -42,8 +42,8 @@ private fun Frame(title: String, onBack: () -> Unit, content: @Composable Column
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .verticalScroll(rememberScrollState()).padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onBack) { Text("رجوع", fontSize = 12.sp) }
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Navy,
+            OutlinedButton(onClick = onBack) { Text("رجوع", fontSize = DsType.sm) }
+            Text(title, fontSize = DsType.body, fontWeight = FontWeight.Bold, color = Navy,
                 modifier = Modifier.padding(start = 10.dp))
         }
         content()
@@ -53,18 +53,18 @@ private fun Frame(title: String, onBack: () -> Unit, content: @Composable Column
 
 @Composable
 private fun Head(text: String) {
-    Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Navy,
+    Text(text, fontSize = DsType.body, fontWeight = FontWeight.Bold, color = Navy,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
 private fun Body(text: String) {
-    Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(bottom = 4.dp))
+    Text(text, fontSize = DsType.sm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(bottom = 4.dp))
 }
 
 @Composable
 private fun Note(text: String) {
-    Text(text, fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 4.dp))
+    Text(text, fontSize = DsType.xs, color = Color.Gray, modifier = Modifier.padding(bottom = 4.dp))
 }
 
 @Composable
@@ -76,16 +76,16 @@ private fun InfoRow(icon: String, label: String, value: String, valueColor: Colo
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(icon, fontSize = 14.sp, color = Gold, modifier = Modifier.padding(end = 10.dp))
-            Text(label, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(value, fontSize = 11.sp, color = valueColor)
+            Text(icon, fontSize = DsType.body, color = Gold, modifier = Modifier.padding(end = 10.dp))
+            Text(label, fontSize = DsType.sm, modifier = Modifier.weight(1f))
+            Text(value, fontSize = DsType.xs, color = valueColor)
         }
     }
 }
 
 @Composable
 private fun Badge(text: String) {
-    Text(text, fontSize = 10.sp, color = Color.White,
+    Text(text, fontSize = DsType.xs, color = Color.White,
         modifier = Modifier.background(Gold, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
@@ -117,10 +117,10 @@ fun AboutScreen(onBack: () -> Unit) {
                 modifier = Modifier.size(56.dp)
             )
             Column(Modifier.padding(start = 12.dp)) {
-                Text("منظف الملفات", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("منظف الملفات", fontSize = DsType.h3, fontWeight = FontWeight.Bold)
                 androidx.compose.foundation.layout.Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Badge("v$version")
-                    Text(" ($code)", fontSize = 11.sp, color = Color.Gray)
+                    Text(" ($code)", fontSize = DsType.xs, color = Color.Gray)
                 }
             }
         }
@@ -134,10 +134,10 @@ fun AboutScreen(onBack: () -> Unit) {
         Card(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("⬇", fontSize = 14.sp, color = Gold, modifier = Modifier.padding(end = 10.dp))
+                Text("⬇", fontSize = DsType.body, color = Gold, modifier = Modifier.padding(end = 10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("حدّث تلقائى من GitHub", fontSize = 12.sp)
-                    Text("فحص بس — مفيش تنزيل ولا تثبيت من غير قرارك", fontSize = 10.sp, color = Color.Gray)
+                    Text("حدّث تلقائى من GitHub", fontSize = DsType.sm)
+                    Text("فحص بس — مفيش تنزيل ولا تثبيت من غير قرارك", fontSize = DsType.xs, color = Color.Gray)
                 }
                 Switch(checked = auto, onCheckedChange = {
                     auto = it
@@ -156,17 +156,17 @@ fun AboutScreen(onBack: () -> Unit) {
                 lastMs = UpdateCheck.lastCheckMs(ctx)
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(if (checking) "بيفحص…" else "دور على تحديث للتطبيق", fontSize = 12.sp)
+            Text(if (checking) "بيفحص…" else "دور على تحديث للتطبيق", fontSize = DsType.sm)
         }
         when (val r = result) {
             is UpdateLogic.Result.Newer -> {
                 Note("فيه إصدار أحدث: ${r.version} (${r.code})")
                 Button(onClick = { if (!openUrl(ctx, r.url)) linkFailed = true },
-                    modifier = Modifier.fillMaxWidth()) { Text("افتح لينك التحديث", fontSize = 12.sp) }
+                    modifier = Modifier.fillMaxWidth()) { Text("افتح لينك التحديث", fontSize = DsType.sm) }
             }
             is UpdateLogic.Result.Failed -> Text(
                 "تعذّر الفحص (${r.reason}). ده مش معناه إنك على آخر إصدار.",
-                fontSize = 11.sp, color = Danger, modifier = Modifier.padding(top = 6.dp))
+                fontSize = DsType.xs, color = Danger, modifier = Modifier.padding(top = 6.dp))
             else -> {}
         }
 
@@ -228,10 +228,10 @@ fun FaqScreen(onBack: () -> Unit) {
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Column(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }.padding(10.dp)) {
                     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(qa.q, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(if (open == i) "−" else "+", fontSize = 16.sp, color = Navy)
+                        Text(qa.q, fontSize = DsType.sm, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (open == i) "−" else "+", fontSize = DsType.body, color = Navy)
                     }
-                    if (open == i) Text(qa.a, fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
+                    if (open == i) Text(qa.a, fontSize = DsType.xs, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
@@ -272,7 +272,7 @@ fun TermsScreen(onBack: () -> Unit) {
         Body("لو حصلت مشكلة، راسل الدعم ومعاك نوع التطبيق ورقم إصداره.")
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { if (!sendEmail(ctx, SUPPORT_EMAIL)) linkFailed = true },
-            modifier = Modifier.fillMaxWidth()) { Text("راسل الدعم", fontSize = 12.sp) }
+            modifier = Modifier.fillMaxWidth()) { Text("راسل الدعم", fontSize = DsType.sm) }
         if (linkFailed) Note("مفيش تطبيق على الجهاز بيفتح البريد.")
         Head("التراخيص")
         Note("Kotlin وJetpack Compose وRoom (Apache 2.0).")
@@ -284,9 +284,9 @@ fun LegalScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     Frame("قانونى", onBack) {
         Head("المستندات")
         Note("المستندين جوه التطبيق وبيقراوه من غير إنترنت.")
-        Button(onClick = { onOpen("privacy") }, modifier = Modifier.fillMaxWidth()) { Text("سياسة الخصوصية", fontSize = 12.sp) }
+        Button(onClick = { onOpen("privacy") }, modifier = Modifier.fillMaxWidth()) { Text("سياسة الخصوصية", fontSize = DsType.sm) }
         OutlinedButton(onClick = { onOpen("terms") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text("الحقوق والشروط", fontSize = 12.sp)
+            Text("الحقوق والشروط", fontSize = DsType.sm)
         }
         Head("الخصوصية فى سطر")
         Note("مفيش جمع بيانات ولا تتبّع ولا إعلانات. الملفات والبيانات كلها على جهازك.")
