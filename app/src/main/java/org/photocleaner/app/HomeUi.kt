@@ -31,7 +31,13 @@ fun HomeScreen(
     onScanImages: () -> Unit,
     onScanVideo: () -> Unit,
     onPickDocs: () -> Unit,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    access: Access = Access.FULL,
+    incomplete: Pair<Int, Int>? = null,
+    suspect: Long = 0,
+    onAllowAll: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onResumeScan: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val images = items.filter { it.kind == "image" }
@@ -40,8 +46,9 @@ fun HomeScreen(
     val dupGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.DUPLICATE }
     val verGroups = groups.filter { it.kind == org.photocleaner.app.core.GroupKind.VERSION }
     val trashActive = trash.filter { !it.restored }
-    // What a review of every group would actually free: everything except each group's keeper.
-    val savings = groups.sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } }
+    // The headline counts byte-identical copies only: everything except each group's keeper, where
+    // "duplicate" means the same bytes. Similar-looking versions are shown apart, never added in.
+    val savings = dupGroups.sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } }
 
     LazyColumn(Modifier.fillMaxSize().background(Bg).padding(12.dp)) {
         item {
@@ -55,15 +62,64 @@ fun HomeScreen(
                     Text(
                         if (groups.isEmpty())
                             "لسه مفيش فحص — ابدأ «فحص الصور» والرقم ده هو اللي هتقدر توفره"
-                        else "من ${groups.size} مجموعة مكرر ونسخ، من غير ما تلمس النسخة اللي بنحتفظ بيها",
+                        else "من ${dupGroups.size} مجموعة مكررة بالبايت، من غير ما نلمس النسخة اللي بنحتفظ بيها",
                         fontSize = DsType.xs, color = DsColor.onBrandMuted
                     )
+                    if (suspect > 0) {
+                        Text(
+                            "وفيه كمان ${Answers2.size(ctx, suspect)} في نسخ متشابهة — دي مش محسوبة فوق، راجعها بنفسك",
+                            fontSize = DsType.xs, color = DsColor.onBrandMuted
+                        )
+                    }
                     if (freedTotal > 0) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "وفّرت لحد دلوقتي: ${Answers2.size(ctx, freedTotal)}",
                             fontSize = DsType.sm, color = Color.White, fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+        }
+        if (access != Access.FULL) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = DsColor.warningSoft)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            if (access == Access.PARTIAL)
+                                "وصول جزئي — التطبيق شايف الصور اللي سمحت بيها بس، مش المكتبة كلها"
+                            else "محتاج صلاحية قراءة الصور عشان يبقى فيه حاجة تتفحص",
+                            fontSize = DsType.sm, fontWeight = FontWeight.Bold, color = DsColor.warning
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "لو النظام مش راضي يعرض الحوار تاني، الصلاحية بتتفتح من إعدادات التطبيق.",
+                            fontSize = DsType.xs, color = DsColor.textDim
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onAllowAll) { Text("اسمح بالكل", fontSize = DsType.sm) }
+                            OutlinedButton(onClick = onOpenSettings) { Text("الإعدادات", fontSize = DsType.sm) }
+                        }
+                    }
+                }
+            }
+        }
+        if (incomplete != null) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = DsColor.infoSoft)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "الفحص ناقص — اتفحص ${incomplete.first} من ${incomplete.second}",
+                            fontSize = DsType.sm, fontWeight = FontWeight.Bold, color = DsColor.info
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "اللي اتفحص محفوظ والأرقام تحت بتاعته. كمّل من المكان اللي وقف عنده.",
+                            fontSize = DsType.xs, color = DsColor.textDim
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onResumeScan) { Text("كمّل الفحص", fontSize = DsType.sm) }
                     }
                 }
             }

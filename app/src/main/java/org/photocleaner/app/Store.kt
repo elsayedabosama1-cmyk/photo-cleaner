@@ -113,6 +113,17 @@ data class TrashRow(
     val kind: String = "image"
 )
 
+/**
+ * A photo the user told us never to offer for deletion. Kept by media id, not by group: groups are
+ * rebuilt on every scan and their identity changes, so a per-group exclusion was lost on the next
+ * launch and the same photo came back up for deletion.
+ */
+@Entity(tableName = "ignored")
+data class IgnoredRow(
+    @PrimaryKey val itemId: Long,
+    val at: Long
+)
+
 @Entity(tableName = "oplog")
 data class LogRow(
     @PrimaryKey(autoGenerate = true) val lid: Long = 0,
@@ -180,6 +191,15 @@ interface AppDao {
     @Query("DELETE FROM trash WHERE tid IN (:tids)")
     suspend fun deleteTrashRows(tids: List<Long>)
 
+    @Query("SELECT itemId FROM ignored")
+    suspend fun ignoredIds(): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun ignore(rows: List<IgnoredRow>)
+
+    @Query("DELETE FROM ignored WHERE itemId = :id")
+    suspend fun unignore(id: Long)
+
     @Query("SELECT * FROM oplog ORDER BY at DESC LIMIT 300")
     suspend fun log(): List<LogRow>
 
@@ -197,8 +217,8 @@ interface AppDao {
 }
 
 @Database(
-    entities = [ScanItem::class, GroupRow::class, TrashRow::class, LogRow::class, ScanState::class],
-    version = 4,
+    entities = [ScanItem::class, GroupRow::class, TrashRow::class, LogRow::class, ScanState::class, IgnoredRow::class],
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(FloatArrayConverter::class, LongArrayConverter::class)
@@ -234,12 +254,22 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        /** v5 keeps the photos the user excluded from deletion, so a rescan cannot offer them again. */
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ignored` (" +
+                        "`itemId` INTEGER NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`itemId`))"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDb? = null
 
         fun of(ctx: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "photocleaner.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build().also { instance = it }
         }

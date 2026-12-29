@@ -42,6 +42,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,6 +59,9 @@ import org.photocleaner.app.core.Matcher
 import org.photocleaner.app.core.Pixels
 import org.photocleaner.app.core.QualityScorer
 import org.photocleaner.app.core.Signals
+
+/** Android 16 accepts at most this many uris in one trash or delete request. */
+private const val MAX_TRASH_PER_REQUEST = 2000
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,7 +114,27 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     var intro by remember { mutableStateOf(false) }
     var compare by remember { mutableStateOf<ScanItem?>(null) }
     var preview by remember { mutableStateOf<UiGroup?>(null) }
-    var excluded by remember { mutableStateOf<Map<String, Set<Long>>>(emptyMap()) }
+    // What the system is letting us see, kept live: a partial grant, or a grant taken back in
+    // settings, changes what the scan can find and the screen has to say so.
+    var imgAccess by remember { mutableStateOf(Perms.images(ctx)) }
+    var vidAccess by remember { mutableStateOf(Perms.videos(ctx)) }
+    // Photos the user excluded, read from the database so a rescan cannot offer them again.
+    var ignored by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    // An unfinished scan: how many were analysed of how many. Null when the last scan finished.
+    var incomplete by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var lastScanDone by remember { mutableStateOf(0L) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                imgAccess = Perms.images(ctx)
+                vidAccess = Perms.videos(ctx)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<ScanItem>>(emptyList()) }
     var refGroup by remember { mutableStateOf<UiGroup?>(null) }
@@ -135,6 +161,33 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         })
     }
 
+    /** The excluded set the screens read, built from the persisted ids and the groups on screen. */
+    val excluded: Map<String, Set<Long>> = remember(groups, ignored) {
+        if (ignored.isEmpty()) emptyMap()
+        else groups.mapNotNull { g ->
+            val ids = g.members.map { it.id }.filter { it in ignored }.toSet()
+            if (ids.isEmpty()) null else g.key to ids
+        }.toMap()
+    }
+
+    fun toggleIgnore(id: Long) {
+        scope.launch {
+            if (id in ignored) {
+                dao.unignore(id)
+                ignored = ignored - id
+            } else {
+                dao.ignore(listOf(IgnoredRow(id, System.currentTimeMillis())))
+                ignored = ignored + id
+            }
+            selected = selected - id
+        }
+    }
+
+    suspend fun refreshIncomplete() {
+        val st = dao.state()
+        incomplete = if (st != null && !st.done && st.scanned > 0) st.scanned to st.total else null
+    }
+
     suspend fun reload() {
         items = dao.items()
         val byId = items.associateBy { it.id }
@@ -144,6 +197,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         }
         trashRows = dao.trash()
         logRows = dao.log()
+        ignored = dao.ignoredIds().toSet()
+        refreshIncomplete()
     }
 
     LaunchedEffect(Unit) {
@@ -163,6 +218,19 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         }
     }
 
+    // The scan runs in a service; this is how the screens hear about it and about its end.
+    val scanUi by ScanBus.state.collectAsState()
+    LaunchedEffect(scanUi) {
+        scanning = scanUi.running
+        if (scanUi.total > 0) prog = (scanUi.done.toFloat() / scanUi.total).coerceIn(0f, 1f)
+        if (!scanUi.running && scanUi.finishedAt > 0 && scanUi.finishedAt != lastScanDone) {
+            lastScanDone = scanUi.finishedAt
+            selected = emptySet()
+            reload()
+            if (scanUi.failed) msg = "الفحص وقف قبل ما يخلص. اللي اتفحص محفوظ — اضغط «كمّل الفحص»."
+        }
+    }
+
     val snapshot = remember(items, groups, trashRows) {
         val dup = groups.filter { it.kind == GroupKind.DUPLICATE }
         val ver = groups.filter { it.kind == GroupKind.VERSION }
@@ -175,7 +243,13 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             dupBytes = dup.sumOf { it.bytes },
             verGroups = ver.size,
             verBytes = ver.sumOf { it.bytes },
-            savings = groups.sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } },
+            // Two numbers, not one. Byte-identical copies are certain; similar-looking versions are
+            // a suggestion the user has to look at. Adding them together is what let the headline
+            // number promise space the user could not trust.
+            savings = groups.filter { it.kind == GroupKind.DUPLICATE }
+                .sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } },
+            suspectSavings = groups.filter { it.kind == GroupKind.VERSION }
+                .sumOf { g -> g.members.filter { it.id !in g.protectedIds }.sumOf { it.size } },
             trashCount = trashRows.count { !it.restored },
             trashBytes = trashRows.filter { !it.restored }.sumOf { it.size },
             topFolders = items.groupBy { it.folder.ifBlank { "بدون مجلد" } }
@@ -190,50 +264,53 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         )
     }
 
-    fun startScan() {
-        scanning = true
+    fun beginImages() {
         prog = 0f
-        scope.launch {
-            val st = MediaScanner.scanImages(ctx, dao) { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
-            reload()
-            scanning = false
-            msg = buildString {
-                append("اتفحص ${st.scanned} صورة")
-                append(" • مكرر: ${st.duplicates} مجموعة")
-                append(" • نسخ: ${st.versions} مجموعة")
-                if (st.failed > 0) append(" • ${st.failed} تعذّر قراءتها")
+        ScanService.start(ctx, ScanService.KIND_IMAGES)
+    }
+
+    fun beginVideos() {
+        prog = 0f
+        ScanService.start(ctx, ScanService.KIND_VIDEOS)
+    }
+
+    // One request for the whole set: on Android 14+ the answer can be "these few photos", which
+    // arrives as READ_MEDIA_VISUAL_USER_SELECTED and is read as partial access, not as a refusal.
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        imgAccess = Perms.images(ctx)
+        vidAccess = Perms.videos(ctx)
+        when (imgAccess) {
+            Access.FULL -> beginImages()
+            Access.PARTIAL -> {
+                msg = "النظام سامح بالصور اللي اخترتها بس، فالفحص هيمشي عليها. " +
+                    "لو عايز المكتبة كلها: «اسمح بالكل» من البانر في الرئيسية."
+                beginImages()
             }
+            Access.NONE -> msg = "من غير صلاحية قراءة الصور مفيش حاجة تتفحص. " +
+                "جرّب «اسمح بالكل» تاني، أو افتح إعدادات التطبيق."
         }
     }
 
-    val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
-    else Manifest.permission.READ_EXTERNAL_STORAGE
+    fun askAccess() {
+        permLauncher.launch(Perms.requested())
+    }
 
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) startScan() else msg = "التطبيق محتاج صلاحية قراءة الصور عشان يفحصها"
+    fun startScan() {
+        imgAccess = Perms.images(ctx)
+        if (imgAccess == Access.NONE) {
+            askAccess()
+            return
+        }
+        beginImages()
     }
 
     fun startVideoScan() {
-        scanning = true
-        prog = 0f
-        scope.launch {
-            val st = VideoScanner.scanVideos(ctx, dao) { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
-            reload()
-            scanning = false
-            msg = buildString {
-                append("اتفحص ${st.scanned} فيديو")
-                append(" • مكرر: ${st.duplicates}")
-                append(" • نسخ: ${st.versions}")
-                if (st.failed > 0) append(" • ${st.failed} تعذّر قراءتها")
-            }
+        vidAccess = Perms.videos(ctx)
+        if (vidAccess == Access.NONE) {
+            askAccess()
+            return
         }
-    }
-
-    val videoPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
-    else Manifest.permission.READ_EXTERNAL_STORAGE
-
-    val videoPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) startVideoScan() else msg = "من غير صلاحية الفيديو مش هقدر أفحصه. الصور شغالة عادي."
+        beginVideos()
     }
 
     fun scanDocs(tree: Uri) {
@@ -317,7 +394,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     val groupedIds: Set<Long> = groups.flatMap { g -> g.members.map { it.id } }.toSet()
 
     /** What a delete would actually move: the selection minus everything a group protects. */
-    fun deletable(sel: Set<Long>): List<ScanItem> = items.filter { it.id in sel && it.id !in protectedIds }
+    fun deletable(sel: Set<Long>): List<ScanItem> =
+        items.filter { it.id in sel && it.id !in protectedIds && it.id !in ignored }
 
     fun doDelete() {
         val wanted = items.filter { it.id in selected }
@@ -378,10 +456,23 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                         protectedNote
                     return@launch
                 }
-                for (it in prep.ok) TrashThumbs.save(ctx, it.id, it.uri)
-                pending = prep.ok
-                val uris = prep.ok.map { Uri.parse(it.uri) }
-                trashLauncher.launch(IntentSenderRequest.Builder(TrashManager.trashRequest(ctx, uris)).build())
+                // Android 16 refuses a trash request with more than 2000 uris when the app targets
+                // it, and that exception used to escape this coroutine and take the app down.
+                val batch = prep.ok.take(MAX_TRASH_PER_REQUEST)
+                if (batch.size < prep.ok.size) {
+                    protectedNote += " • الحد ${MAX_TRASH_PER_REQUEST} ملف في المرة، " +
+                        "وفاضل ${prep.ok.size - batch.size} حددهم تاني بعد ما تخلص"
+                }
+                for (it in batch) TrashThumbs.save(ctx, it.id, it.uri)
+                pending = batch
+                val uris = batch.map { Uri.parse(it.uri) }
+                try {
+                    trashLauncher.launch(
+                        IntentSenderRequest.Builder(TrashManager.trashRequest(ctx, uris)).build()
+                    )
+                } catch (e: Exception) {
+                    msg = "تعذّر بدء طلب الحذف: ${e.message}"
+                }
             } else {
                 rebuildGroups()
                 reload()
@@ -422,10 +513,8 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             val windows = Signals.windowHashes(pixels)
             if (items.none { it.kind == "image" }) {
                 msg = "لسه مفيش فحص محفوظ — بفحص صورك الأول وبعد كده بدوّر"
-                scanning = true
                 MediaScanner.scanImages(ctx, dao) { d, t -> prog = if (t == 0) 1f else d.toFloat() / t }
                 reload()
-                scanning = false
             }
             val pool = items.filter { it.kind == "image" }
             if (pool.isEmpty()) {
@@ -548,10 +637,22 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "terms" -> TermsScreen(onBack = { screen = "legal" })
                 "home" -> HomeScreen(
                     items, groups, trashRows, scanning, prog, freedTotal,
-                    onScanImages = { permLauncher.launch(perm) },
-                    onScanVideo = { videoPermLauncher.launch(videoPerm) },
+                    onScanImages = { startScan() },
+                    onScanVideo = { startVideoScan() },
                     onPickDocs = { treeLauncher.launch(null) },
-                    onOpen = { target -> openTarget(target) }
+                    onOpen = { target -> openTarget(target) },
+                    access = imgAccess,
+                    incomplete = incomplete,
+                    suspect = snapshot.suspectSavings,
+                    onAllowAll = { askAccess() },
+                    onOpenSettings = {
+                        try {
+                            ctx.startActivity(Perms.settingsIntent(ctx))
+                        } catch (e: Exception) {
+                            msg = "مفيش إعدادات التطبيق على الجهاز ده."
+                        }
+                    },
+                    onResumeScan = { startScan() }
                 )
                 "dup" -> GroupList(
                     groups = shownGroups.filter { it.kind == GroupKind.DUPLICATE },
@@ -560,13 +661,13 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
                     onSelectAll = { g ->
                         val ex = excluded[g.key] ?: emptySet()
-                        val safe = g.members.filter { it.id !in g.protectedIds && it.id !in ex }.map { it.id }.toSet()
+                        val safe = g.members.filter { it.id !in g.protectedIds && it.id !in ex && it.id !in ignored }.map { it.id }.toSet()
                         selected = selected + safe
                     },
                     onClear = { g -> selected = selected - g.members.map { it.id }.toSet() },
                     onDelete = { confirmDelete = true },
                     onPreview = { preview = it },
-                    onToggleExclude = { g, id -> excluded = toggleExcluded(excluded, g, id) { selected = selected - id } },
+                    onToggleExclude = { _, id -> toggleIgnore(id) },
                     onOpen = { compare = it },
                     emptyText = "مفيش نسخ مطابقة بالبايت"
                 )
@@ -577,27 +678,27 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
                     onSelectAll = { g ->
                         val ex = excluded[g.key] ?: emptySet()
-                        val safe = g.members.filter { it.id !in g.protectedIds && it.id !in ex }.map { it.id }.toSet()
+                        val safe = g.members.filter { it.id !in g.protectedIds && it.id !in ex && it.id !in ignored }.map { it.id }.toSet()
                         selected = selected + safe
                     },
                     onClear = { g -> selected = selected - g.members.map { it.id }.toSet() },
                     onDelete = { confirmDelete = true },
                     onPreview = { preview = it },
-                    onToggleExclude = { g, id -> excluded = toggleExcluded(excluded, g, id) { selected = selected - id } },
+                    onToggleExclude = { _, id -> toggleIgnore(id) },
                     onOpen = { compare = it },
                     emptyText = "مفيش نسخ مختلفة من نفس الصور"
                 )
                 "images" -> PhotoGrid(
                     shown.filter { it.kind == "image" }, selected, sort, { sort = it },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
                 "video" -> VideoGrid(
                     shown.filter { it.kind == "video" }, selected,
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
@@ -605,7 +706,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     shown.filter { it.kind == "doc" }, selected,
                     onPickFolder = { treeLauncher.launch(null) },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() }
                 )
                 "trash" -> TrashScreen(trashRows, trashSelected, { tid ->
@@ -643,6 +744,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "log" -> LogScreen(logRows)
                 "clean" -> CleanScreen(
                     savings = snapshot.savings,
+                    suspect = snapshot.suspectSavings,
                     scanned = items.isNotEmpty(),
                     dupGroups = groups.count { it.kind == GroupKind.DUPLICATE },
                     dupBytes = groups.filter { it.kind == GroupKind.DUPLICATE }.sumOf { it.bytes },
@@ -670,7 +772,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                             shown.filter { it.kind == "video" }, selected,
                             onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
                             onSelectAll = {
-                                selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds }
+                                selected = shown.filter { it.kind == "video" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }
                                     .map { it.id }.toSet()
                             },
                             onClear = { selected = emptySet() },
@@ -681,7 +783,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                             onPickFolder = { treeLauncher.launch(null) },
                             onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
                             onSelectAll = {
-                                selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds }
+                                selected = shown.filter { it.kind == "doc" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }
                                     .map { it.id }.toSet()
                             },
                             onClear = { selected = emptySet() }
@@ -690,7 +792,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                             shown.filter { it.kind == "image" }, selected, sort, { sort = it },
                             onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
                             onSelectAll = {
-                                selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds }
+                                selected = shown.filter { it.kind == "image" && it.id in groupedIds && it.id !in protectedIds && it.id !in ignored }
                                     .map { it.id }.toSet()
                             },
                             onClear = { selected = emptySet() },
@@ -701,21 +803,21 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 "shots" -> PhotoGrid(
                     shotsList, selected, sort, { sort = it },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = shotsList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = shotsList.filter { it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
                 "blurry" -> PhotoGrid(
                     blurryList, selected, sort, { sort = it },
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = blurryList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = blurryList.filter { it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
                 "bigvideo" -> VideoGrid(
                     bigVideoList, selected,
                     onToggle = { id -> selected = if (id in selected) selected - id else selected + id },
-                    onSelectAll = { selected = bigVideoList.filter { it.id !in protectedIds }.map { it.id }.toSet() },
+                    onSelectAll = { selected = bigVideoList.filter { it.id !in protectedIds && it.id !in ignored }.map { it.id }.toSet() },
                     onClear = { selected = emptySet() },
                     onOpen = { compare = it }
                 )
@@ -820,7 +922,7 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
         SideBySideDialog(
             g = g,
             excluded = excluded[g.key] ?: emptySet(),
-            onToggleExclude = { id -> excluded = toggleExcluded(excluded, g, id) { selected = selected - id } },
+            onToggleExclude = { id -> toggleIgnore(id) },
             onDelete = { list ->
                 preview = null
                 if (list.isEmpty()) msg = "مفيش حاجة متبقية للحذف — كل صور المجموعة مستبعدة أو محمية"
