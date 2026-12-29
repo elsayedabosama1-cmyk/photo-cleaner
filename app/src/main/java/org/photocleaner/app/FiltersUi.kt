@@ -52,11 +52,11 @@ fun FilterSheet(
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.padding(16.dp).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("فلاتر", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("فلاتر", fontSize = DsType.body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onChange(FilterState()) }) { Text("مسح الكل") }
             }
 
-            Text("النوع", fontSize = 12.sp, color = Color.Gray)
+            Text("النوع", fontSize = DsType.sm, color = Color.Gray)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("all" to "الكل", "image" to "صور", "video" to "فيديو", "doc" to "مستندات")) { p ->
                     Choice(p.second, state.kind == p.first) { onChange(state.copy(kind = p.first)) }
@@ -64,13 +64,13 @@ fun FilterSheet(
             }
 
             Spacer(Modifier.height(10.dp))
-            Text("أقل حجم: ${state.minMb.toInt()} ميجا", fontSize = 12.sp, color = Color.Gray)
+            Text("أقل حجم: ${state.minMb.toInt()} ميجا", fontSize = DsType.sm, color = Color.Gray)
             Slider(
                 value = state.minMb, onValueChange = { onChange(state.copy(minMb = it)) },
                 valueRange = 0f..100f, steps = 19
             )
 
-            Text("تاريخ التعديل", fontSize = 12.sp, color = Color.Gray)
+            Text("تاريخ التعديل", fontSize = DsType.sm, color = Color.Gray)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf(0 to "أي وقت", 7 to "آخر أسبوع", 30 to "آخر شهر", 365 to "آخر سنة")) { p ->
                     Choice(p.second, state.days == p.first) { onChange(state.copy(days = p.first)) }
@@ -80,7 +80,7 @@ fun FilterSheet(
             Spacer(Modifier.height(10.dp))
             Text(
                 if (state.minQuality > 0f) "أقل جودة: ${(state.minQuality * 100).toInt()}٪" else "أقل جودة: مش مفعّل",
-                fontSize = 12.sp, color = Color.Gray
+                fontSize = DsType.sm, color = Color.Gray
             )
             Slider(
                 value = state.minQuality, onValueChange = { onChange(state.copy(minQuality = it)) },
@@ -88,7 +88,7 @@ fun FilterSheet(
             )
 
             if (folders.isNotEmpty()) {
-                Text("المجلد", fontSize = 12.sp, color = Color.Gray)
+                Text("المجلد", fontSize = DsType.sm, color = Color.Gray)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(listOf("" to "كل المجلدات") + folders.map { it to it }) { p ->
                         Choice(p.second, state.folder == p.first) { onChange(state.copy(folder = p.first)) }
@@ -110,11 +110,11 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) Navy else Color(0xFFE8EDF6))
+            .background(if (selected) Navy else DsColor.brandSoft)
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        Text(label, fontSize = 11.sp, color = if (selected) Color.White else Navy)
+        Text(label, fontSize = DsType.xs, color = if (selected) Color.White else Navy)
     }
 }
 
