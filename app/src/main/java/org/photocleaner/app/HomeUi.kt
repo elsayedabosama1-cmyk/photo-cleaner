@@ -47,29 +47,29 @@ fun HomeScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Navy)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("تقدر توفر", fontSize = 12.sp, color = Color(0xFFBFD0EA))
+                    Text("تقدر توفر", fontSize = DsType.sm, color = DsColor.onBrandMuted)
                     Text(
                         Answers2.size(ctx, savings),
-                        fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold, maxLines = 1
+                        fontSize = DsType.h1, fontWeight = FontWeight.Bold, color = Gold, maxLines = 1
                     )
                     Text(
                         if (groups.isEmpty())
                             "لسه مفيش فحص — ابدأ «فحص الصور» والرقم ده هو اللي هتقدر توفره"
                         else "من ${groups.size} مجموعة مكرر ونسخ، من غير ما تلمس النسخة اللي بنحتفظ بيها",
-                        fontSize = 11.sp, color = Color(0xFFBFD0EA)
+                        fontSize = DsType.xs, color = DsColor.onBrandMuted
                     )
                     if (freedTotal > 0) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "وفّرت لحد دلوقتي: ${Answers2.size(ctx, freedTotal)}",
-                            fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold
+                            fontSize = DsType.sm, color = Color.White, fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F3EC))) {
+            Card(colors = CardDefaults.cardColors(containerColor = DsColor.successSoft)) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Good)
@@ -77,7 +77,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "الحماية مفعّلة — لا حذف تلقائي، كل عملية حذف تحتاج موافقتك الصريحة",
-                        fontSize = 11.sp, color = Good, fontWeight = FontWeight.Bold
+                        fontSize = DsType.xs, color = Good, fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -102,12 +102,12 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
             if (scanning) {
                 LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
-                Text("${(prog * 100).toInt()}٪", fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("${(prog * 100).toInt()}٪", fontSize = DsType.xs, modifier = Modifier.padding(top = 4.dp))
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = onScanImages, modifier = Modifier.weight(1f)) { Text("فحص الصور", fontSize = 12.sp) }
-                    OutlinedButton(onClick = onScanVideo, modifier = Modifier.weight(1f)) { Text("فحص الفيديو", fontSize = 12.sp) }
-                    OutlinedButton(onClick = onPickDocs, modifier = Modifier.weight(1f)) { Text("مستندات", fontSize = 12.sp) }
+                    Button(onClick = onScanImages, modifier = Modifier.weight(1f)) { Text("فحص الصور", fontSize = DsType.sm) }
+                    OutlinedButton(onClick = onScanVideo, modifier = Modifier.weight(1f)) { Text("فحص الفيديو", fontSize = DsType.sm) }
+                    OutlinedButton(onClick = onPickDocs, modifier = Modifier.weight(1f)) { Text("مستندات", fontSize = DsType.sm) }
                 }
             }
         }
@@ -156,11 +156,11 @@ fun HomeScreen(
             Spacer(Modifier.height(10.dp))
             Text(
                 "كل الفحص على جهازك: بدون إنترنت، بدون رفع أي ملف، وبدون حساب.",
-                fontSize = 11.sp, color = Color.Gray
+                fontSize = DsType.xs, color = Color.Gray
             )
             Text(
                 "الإصدار ${BuildConfig.VERSION_NAME} • build ${BuildConfig.VERSION_CODE}",
-                fontSize = 10.sp, color = Color.Gray
+                fontSize = DsType.xs, color = Color.Gray
             )
         }
     }
@@ -170,8 +170,8 @@ fun HomeScreen(
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Navy) {
     Card(modifier, shape = CardShape, colors = CardDefaults.cardColors(containerColor = CardBg)) {
         Column(Modifier.padding(10.dp)) {
-            Text(value, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(label, fontSize = 10.sp, color = Color.Gray)
+            Text(value, color = accent, fontSize = DsType.body, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(label, fontSize = DsType.xs, color = Color.Gray)
         }
     }
 }
@@ -188,10 +188,10 @@ private fun SectionRow(title: String, subtitle: String, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Navy)
-                Text(subtitle, fontSize = 11.sp, color = Muted)
+                Text(title, fontSize = DsType.body, fontWeight = FontWeight.Bold, color = Navy)
+                Text(subtitle, fontSize = DsType.xs, color = Muted)
             }
-            Text("‹", fontSize = 20.sp, color = Gold)
+            Text("‹", fontSize = DsType.h3, color = Gold)
         }
     }
 }
