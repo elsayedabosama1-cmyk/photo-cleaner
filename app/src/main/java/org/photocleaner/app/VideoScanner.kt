@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.photocleaner.app.core.GroupKind
 import org.photocleaner.app.core.Matcher
@@ -32,6 +33,21 @@ object VideoScanner {
         ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
 
     suspend fun scanVideos(
+        ctx: Context,
+        dao: AppDao,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): ScanStats {
+        var finished = false
+        try {
+            val stats = scanOnce(ctx, dao, onProgress)
+            finished = true
+            return stats
+        } finally {
+            if (!finished) withContext(NonCancellable) { MediaScanner.settle(dao) }
+        }
+    }
+
+    private suspend fun scanOnce(
         ctx: Context,
         dao: AppDao,
         onProgress: (done: Int, total: Int) -> Unit
@@ -67,6 +83,13 @@ object VideoScanner {
             }
         }
 
+        val startedAt = System.currentTimeMillis()
+        dao.putState(
+            ScanState(
+                startedAt = startedAt, finishedAt = 0, scanned = 0,
+                total = metas.size, totalBytes = 0, done = false
+            )
+        )
         val known = dao.items().filter { it.kind == "video" }.associateBy { it.id }
         val out = ArrayList<ScanItem>()
         var reused = 0
@@ -90,6 +113,12 @@ object VideoScanner {
             }
             done++
             if (done % 5 == 0) onProgress(done, metas.size)
+            if (done % 200 == 0) dao.putState(
+                ScanState(
+                    startedAt = startedAt, finishedAt = 0, scanned = done,
+                    total = metas.size, totalBytes = 0, done = false
+                )
+            )
         }
         onProgress(metas.size, metas.size)
 
@@ -130,15 +159,13 @@ object VideoScanner {
 
         val scanId = System.currentTimeMillis()
         val items = out.map { it.copy(scanId = scanId) }
-        val groups = Matcher.groups(dao.items().map { it.toCore() })
-        dao.clearGroups()
-        dao.putGroups(groups.map { g ->
-            GroupRow(
-                kind = g.kind.name, bestId = g.bestId, newestId = g.newestId,
-                memberIds = g.members.joinToString(",") { it.id.toString() },
-                bytes = g.members.sumOf { it.size }, scanId = scanId
+        val groups = MediaScanner.settle(dao)
+        dao.putState(
+            ScanState(
+                startedAt = startedAt, finishedAt = System.currentTimeMillis(), scanned = items.size,
+                total = metas.size, totalBytes = items.sumOf { it.size }, done = true
             )
-        })
+        )
         dao.addLog(
             LogRow(
                 at = System.currentTimeMillis(), action = "فحص الفيديو",

@@ -5,12 +5,22 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- أندرويد ١٤+: لما المستخدم يختار «صور محددة» بيتسجل الإذن ده بدل إذن المكتبة الكاملة.
+         من غيره التطبيق بيقرا الاختيار كأنه رفض، وبيقول «مفيش صور» وهو شايف جزء منها. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- الفحص بياخد دقايق على مكتبة كبيرة، فبيشتغل في خدمة أمامية عشان مايتقطعش لو المستخدم طلع. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="منظف الملفات"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cleaner">
+        <service
+            android:name=".ScanService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

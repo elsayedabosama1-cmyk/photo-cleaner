@@ -115,6 +115,10 @@ object Matcher {
         val aspect = Signals.aspectDiff(a.w, a.h, b.w, b.h)
         if (aspect > VERSION_MAX_ASPECT) return false
         val hd = Signals.hamming(a.hash, b.hash)
+        // Every rule below needs the hashes within BURST_MAX_HASH, the loosest of the three. Testing
+        // that first is what keeps a big library affordable: the three distance vectors used to be
+        // built for every pair before the cheapest test ran, and that is minutes on 20,000 photos.
+        if (hd > BURST_MAX_HASH) return false
         val chromaD = if (a.hist != null && b.hist != null) Signals.chromaDistance(a.hist, b.hist) else 1.0
         val darkD = if (a.hist != null && b.hist != null) Signals.darkShareDiff(a.hist, b.hist) else 1.0
         val lumaD = if (a.lum != null && b.lum != null) Signals.histDistance(a.lum, b.lum) else 1.0
@@ -201,10 +205,21 @@ object Matcher {
             }
             return r
         }
-        for (i in 0 until n) {
+        // Only pairs of the same shape can match: the photo rules reject an aspect difference
+        // above VERSION_MAX_ASPECT and the video rules above BURST_MAX_DIM_DIFF. Sorting by aspect
+        // and stopping at that bound turns the full n^2 sweep into a walk over the neighbours of
+        // each item, with the same result.
+        val order = candidates.indices.sortedBy { Signals.aspect(candidates[it].w, candidates[it].h) }
+        for (oi in order.indices) {
+            val i = order[oi]
             val a = candidates[i]
-            for (j in i + 1 until n) {
+            val video = a.durationMs > 0
+            val maxAspect = if (video) BURST_MAX_DIM_DIFF * 2.0 else VERSION_MAX_ASPECT
+            for (oj in oi + 1 until order.size) {
+                val j = order[oj]
                 val b = candidates[j]
+                if (Signals.aspectDiff(a.w, a.h, b.w, b.h) > maxAspect) break
+                if ((a.durationMs > 0) != (b.durationMs > 0)) continue
                 if (find(i) == find(j)) continue
                 if (isVersion(a, b)) parent[find(i)] = find(j)
             }

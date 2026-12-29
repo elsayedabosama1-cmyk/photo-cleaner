@@ -58,6 +58,7 @@ private fun Bucket(
 @Composable
 fun CleanScreen(
     savings: Long,
+    suspect: Long = 0,
     scanned: Boolean,
     dupGroups: Int, dupBytes: Long,
     verGroups: Int, verBytes: Long,
@@ -76,8 +77,12 @@ fun CleanScreen(
                         Answers2.size(ctx, savings), fontSize = DsType.h1,
                         fontWeight = FontWeight.Bold, color = Gold, maxLines = 1
                     )
+                    if (suspect > 0) Text(
+                        "زائد ${Answers2.size(ctx, suspect)} في نسخ متشابهة — مش محسوبة فوق",
+                        fontSize = DsType.xs, color = DsColor.onBrandMuted
+                    )
                     Text(
-                        if (scanned) "من غير ما تلمس النسخة اللي بنحتفظ بيها في كل مجموعة"
+                        if (scanned) "من غير ما نلمس النسخة اللي بنحتفظ بيها في كل مجموعة"
                         else "ابدأ الفحص من الرئيسية، والرقم ده هو اللي هتقدر توفره",
                         fontSize = DsType.xs, color = DsColor.onBrandMuted
                     )

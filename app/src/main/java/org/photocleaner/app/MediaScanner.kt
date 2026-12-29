@@ -7,7 +7,9 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.photocleaner.app.core.Group
 import org.photocleaner.app.core.GroupKind
 import org.photocleaner.app.core.Item
 import org.photocleaner.app.core.Matcher
@@ -37,8 +39,29 @@ object MediaScanner {
     private fun uriOf(id: Long): Uri =
         android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
 
-    /** Reads every picture's metadata, then analyses only the ones not already in the database. */
+    /**
+     * Reads every picture's metadata, then analyses only the ones not already in the database.
+     *
+     * An interrupted scan still leaves something usable behind: whatever was analysed is grouped
+     * and stored, and the saved state says the scan did not finish, so the screen can offer to
+     * continue instead of presenting a half-scanned library as the final answer.
+     */
     suspend fun scanImages(
+        ctx: Context,
+        dao: AppDao,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): ScanStats {
+        var finished = false
+        try {
+            val stats = scanOnce(ctx, dao, onProgress)
+            finished = true
+            return stats
+        } finally {
+            if (!finished) withContext(NonCancellable) { settle(dao) }
+        }
+    }
+
+    private suspend fun scanOnce(
         ctx: Context,
         dao: AppDao,
         onProgress: (done: Int, total: Int) -> Unit
@@ -69,6 +92,14 @@ object MediaScanner {
                 )
             }
         }
+        val startedAt = System.currentTimeMillis()
+        // Saved before the first picture is read: a scan that never finishes must not look finished.
+        dao.putState(
+            ScanState(
+                startedAt = startedAt, finishedAt = 0, scanned = 0,
+                total = metas.size, totalBytes = 0, done = false
+            )
+        )
         val known = dao.items().filter { it.kind == "image" }.associateBy { it.id }
         val out = ArrayList<ScanItem>()
         var reused = 0
@@ -97,6 +128,12 @@ object MediaScanner {
             }
             done++
             if (done % 10 == 0) onProgress(done, metas.size)
+            if (done % 500 == 0) dao.putState(
+                ScanState(
+                    startedAt = startedAt, finishedAt = 0, scanned = done,
+                    total = metas.size, totalBytes = 0, done = false
+                )
+            )
         }
         onProgress(metas.size, metas.size)
 
@@ -116,23 +153,10 @@ object MediaScanner {
 
         val scanId = System.currentTimeMillis()
         val items = out.map { it.copy(scanId = scanId) }
-        // Group over everything that is stored, so a video scan and an image scan do not wipe
-        // each other's groups.
-        val groups = Matcher.groups(dao.items().map { it.toCore() })
-        dao.clearGroups()
-        dao.putGroups(groups.map { g ->
-            GroupRow(
-                kind = g.kind.name,
-                bestId = g.bestId,
-                newestId = g.newestId,
-                memberIds = g.members.joinToString(",") { it.id.toString() },
-                bytes = g.members.sumOf { it.size },
-                scanId = scanId
-            )
-        })
+        val groups = settle(dao)
         dao.putState(
             ScanState(
-                startedAt = scanId, finishedAt = System.currentTimeMillis(), scanned = items.size,
+                startedAt = startedAt, finishedAt = System.currentTimeMillis(), scanned = items.size,
                 total = metas.size, totalBytes = items.sumOf { it.size }, done = true
             )
         )
@@ -191,6 +215,28 @@ object MediaScanner {
         } ?: 0L
     } catch (e: Exception) {
         0L
+    }
+
+    /**
+     * Groups over everything that is stored, so a video scan and an image scan do not wipe each
+     * other's groups, and an interrupted scan still shows what it found.
+     */
+    suspend fun settle(dao: AppDao): List<Group> {
+        val groups = Matcher.groups(dao.items().map { it.toCore() })
+        dao.clearGroups()
+        dao.putGroups(groups.map { g ->
+            GroupRow(
+                kind = g.kind.name,
+                bestId = g.bestId,
+                newestId = g.newestId,
+                memberIds = g.members.joinToString(",") { it.id.toString() },
+                bytes = g.members.sumOf { it.size },
+                scanId = System.currentTimeMillis()
+            )
+        })
+        val st = dao.state()
+        if (st != null && !st.done) dao.putState(st.copy(finishedAt = System.currentTimeMillis()))
+        return groups
     }
 
     /** SHA-256 of the whole file, streamed. Null when the file cannot be read. */

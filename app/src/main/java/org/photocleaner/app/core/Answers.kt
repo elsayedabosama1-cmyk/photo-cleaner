@@ -10,7 +10,10 @@ data class Snapshot(
     val dupBytes: Long = 0,
     val verGroups: Int = 0,
     val verBytes: Long = 0,
+    /** Bytes from byte-identical copies only: the part of the number nothing can go wrong in. */
     val savings: Long = 0,
+    /** Bytes from similar-looking versions. Shown apart, never added to [savings]. */
+    val suspectSavings: Long = 0,
     val trashCount: Int = 0,
     val trashBytes: Long = 0,
     val topFolders: List<Pair<String, Long>> = emptyList(),
