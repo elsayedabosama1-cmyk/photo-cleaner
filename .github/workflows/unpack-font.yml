@@ -1,0 +1,32 @@
+name: unpack-font
+
+# مرة واحدة: يحط ملف خط Alexandria في app/src/main/res/font/ (الرفع من محرر الويب بيحط الملفات في الجذر بس).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract the font into res/font
+        run: |
+          set -euo pipefail
+          test -f pc-font.tar.gz
+          mkdir -p app/src/main/res/font
+          tar -xzf pc-font.tar.gz -C app/src/main/res
+          ls -la app/src/main/res/font
+          test -s app/src/main/res/font/alexandria.ttf
+
+      - name: Commit the font
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A app/src/main/res/font
+          if git diff --cached --quiet; then echo nothing-to-commit; else git commit -m "design: self-host Alexandria in res/font"; git push; fi
