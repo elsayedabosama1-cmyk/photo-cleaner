@@ -62,16 +62,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var dark by remember { mutableStateOf(false) }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                // خط عربي واحد لكل النصوص: مش بنسيب خط الجهاز يحدد الشكل
+                LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = DsFont.family)
+            ) {
                 MaterialTheme(
                     colorScheme = if (dark)
                         darkColorScheme(
                             primary = Gold, secondary = Navy,
-                            background = Color(0xFF0B1220), surface = Color(0xFF141C2E)
+                            background = DsColor.darkBg, surface = DsColor.darkSurface,
+                            onBackground = DsColor.darkText, onSurface = DsColor.darkText
                         )
                     else lightColorScheme(
                         primary = Navy, secondary = Gold,
-                        background = Bg, surface = CardBg
+                        background = Bg, surface = CardBg,
+                        onBackground = DsColor.text, onSurface = DsColor.text
                     )
                 ) { App(dark = dark, onTheme = { dark = !dark }) }
             }
@@ -508,30 +514,30 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (screen != "home") {
                         TextButton(onClick = { screen = "home"; selected = emptySet() }) {
-                            Text("رجوع", color = Gold, fontSize = 12.sp)
+                            Text("رجوع", color = Gold, fontSize = DsType.sm)
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("منظف الملفات", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("منظف الملفات", color = Gold, fontSize = DsType.h3, fontWeight = FontWeight.Bold)
                         Text(
                             "إدارة وتنظيف الملفات الذكي — لا حذف تلقائي، كل حذف بموافقتك",
-                            color = Color(0xFFBFD0EA), fontSize = 10.sp
+                            color = DsColor.onBrandMuted, fontSize = DsType.xs
                         )
                     }
                     TextButton(onClick = { showFilters = true }) {
                         Text(
                             if (filter.active == 0) "فلاتر" else "فلاتر (${filter.active})",
-                            color = Gold, fontSize = 12.sp
+                            color = Gold, fontSize = DsType.sm
                         )
                     }
-                    TextButton(onClick = onTheme) { Text(if (dark) "فاتح" else "داكن", color = Gold, fontSize = 12.sp) }
+                    TextButton(onClick = onTheme) { Text(if (dark) "فاتح" else "داكن", color = Gold, fontSize = DsType.sm) }
                 }
             }
         }
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             filterSummary(filter, shown.size, items.size)?.let {
-                Text(it, fontSize = 10.sp, color = Navy, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                Text(it, fontSize = DsType.xs, color = Navy, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             }
             when (screen) {
                 "about" -> AboutScreen(onBack = { screen = "home" })
@@ -742,9 +748,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             title = { Text("إدارة وتنظيف الملفات الذكي") },
             text = {
                 Column {
-                    Text("التطبيق بيلاقي الملفات المكررة والنسخ المختلفة في الصور والفيديو والمستندات، وبيختار الأفضل جودة، وبيحذف للسلة بعد موافقتك بس.", fontSize = 12.sp)
+                    Text("التطبيق بيلاقي الملفات المكررة والنسخ المختلفة في الصور والفيديو والمستندات، وبيختار الأفضل جودة، وبيحذف للسلة بعد موافقتك بس.", fontSize = DsType.sm)
                     Spacer(Modifier.height(6.dp))
-                    Text("مفيش حذف تلقائي، ومفيش رفع لأي ملف. كل الشغل على جهازك.", fontSize = 12.sp, color = Color.Gray)
+                    Text("مفيش حذف تلقائي، ومفيش رفع لأي ملف. كل الشغل على جهازك.", fontSize = DsType.sm, color = Color.Gray)
                 }
             },
             confirmButton = { TextButton(onClick = { intro = false }) { Text("تمام") } }
@@ -763,19 +769,19 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     Text("هتتنقل ${chosen.size} صورة لسلة المعرض (${bytes(ctx, chosen.sumOf { it.size })}).")
                     Spacer(Modifier.height(6.dp))
                     Text("مش هتتحذف نهائي، وتقدر ترجعها من «السلة».",
-                        fontSize = 12.sp, color = Good)
+                        fontSize = DsType.sm, color = Good)
                     if (loose > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text("منهم $loose ملف مش داخل أي مجموعة — مش مكرر ولا نسخة. متأكد؟",
-                            fontSize = 12.sp, color = Gold)
+                            fontSize = DsType.sm, color = Gold)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text("كل مجموعة بنحتفظ منها بنسخة واحدة على الأقل — الباقي هو اللي بيتحذف.",
-                        fontSize = 11.sp, color = Color.Gray)
+                        fontSize = DsType.xs, color = Color.Gray)
                     if (!supported) {
                         Spacer(Modifier.height(6.dp))
                         Text("تحذير: الجهاز ده مش بيدعم سلة المعرض — الحذف هيكون نهائي.",
-                            fontSize = 12.sp, color = Danger)
+                            fontSize = DsType.sm, color = Danger)
                     }
                 }
             },
@@ -842,14 +848,14 @@ private fun PhotoRow(m: ScanItem, score: Int? = null, exact: Boolean = false) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(m.name, fontSize = 12.sp, maxLines = 1)
-            Text("${dimsText(m.w, m.h)} • ${bytes(ctx, m.size)} • جودة ${(m.quality * 100).toInt()}٪", fontSize = 10.sp, color = Color.Gray)
+            Text(m.name, fontSize = DsType.sm, maxLines = 1)
+            Text("${dimsText(m.w, m.h)} • ${bytes(ctx, m.size)} • جودة ${(m.quality * 100).toInt()}٪", fontSize = DsType.xs, color = Color.Gray)
             if (score != null) Text(
                 if (exact) "مطابق بالبايت • 100٪" else "تشابه $score٪",
-                fontSize = 10.sp, color = if (score >= 60) Good else Color.Gray
+                fontSize = DsType.xs, color = if (score >= 60) Good else Color.Gray
             )
         }
-        Text(dayTime(m.modified), fontSize = 10.sp, color = Color.Gray)
+        Text(dayTime(m.modified), fontSize = DsType.xs, color = Color.Gray)
     }
 }
 
@@ -865,7 +871,7 @@ private fun GroupList(
 ) {
     if (groups.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(emptyText, color = Color.Gray, fontSize = 13.sp)
+            Text(emptyText, color = Color.Gray, fontSize = DsType.sm)
         }
         return
     }
@@ -900,14 +906,14 @@ private fun PhotoGrid(
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("الأحدث", "الأكبر", "الأفضل جودة").forEachIndexed { i, label ->
                 Text(
-                    label, fontSize = 11.sp,
+                    label, fontSize = DsType.xs,
                     color = if (sort == i) Navy else Color.Gray,
                     modifier = Modifier.padding(end = 10.dp).clickable { onSort(i) }
                 )
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = 11.sp) }
-            TextButton(onClick = onClear) { Text("إلغاء", fontSize = 11.sp) }
+            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = DsType.xs) }
+            TextButton(onClick = onClear) { Text("إلغاء", fontSize = DsType.xs) }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
@@ -930,15 +936,15 @@ private fun VideoGrid(
     val ctx = LocalContext.current
     if (videos.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("مفيش فيديوهات مفحوصة. اضغط «افحص الفيديو» من نظرة عامة.", color = Color.Gray, fontSize = 13.sp)
+            Text("مفيش فيديوهات مفحوصة. اضغط «افحص الفيديو» من نظرة عامة.", color = Color.Gray, fontSize = DsType.sm)
         }
         return
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${videos.size} فيديو • ${bytes(ctx, videos.sumOf { it.size })}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = 11.sp) }
-            TextButton(onClick = onClear) { Text("إلغاء", fontSize = 11.sp) }
+            Text("${videos.size} فيديو • ${bytes(ctx, videos.sumOf { it.size })}", fontSize = DsType.sm, modifier = Modifier.weight(1f))
+            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = DsType.xs) }
+            TextButton(onClick = onClear) { Text("إلغاء", fontSize = DsType.xs) }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2), modifier = Modifier.weight(1f),
@@ -949,7 +955,7 @@ private fun VideoGrid(
             items(videos, key = { it.id }) { m ->
                 Column(Modifier.clickable { onToggle(m.id) }) {
                     PhotoTile(m, m.id in selected, false, false, false, { onToggle(m.id) }, { onOpen(m) })
-                    Text(durationText(m.durationMs), fontSize = 10.sp, color = Navy)
+                    Text(durationText(m.durationMs), fontSize = DsType.xs, color = Navy)
                 }
             }
         }
@@ -977,21 +983,21 @@ private fun DocsScreen(
             title = { Text("استبعاد من الفحص") },
             text = {
                 Column(Modifier.heightIn(max = 380.dp)) {
-                    Text("أي مجلد أو ملف اسمه فيه الكلمة دي هيتخطى أثناء الفحص.", fontSize = 11.sp, color = Color.Gray)
+                    Text("أي مجلد أو ملف اسمه فيه الكلمة دي هيتخطى أثناء الفحص.", fontSize = DsType.xs, color = Color.Gray)
                     OutlinedTextField(
                         value = newExcl, onValueChange = { newExcl = it },
-                        label = { Text("اسم مجلد أو جزء من الاسم", fontSize = 11.sp) },
+                        label = { Text("اسم مجلد أو جزء من الاسم", fontSize = DsType.xs) },
                         singleLine = true
                     )
                     Spacer(Modifier.height(8.dp))
                     LazyColumn {
                         listItems(exclusions) { e ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(e, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Text(e, fontSize = DsType.sm, modifier = Modifier.weight(1f))
                                 TextButton(onClick = {
                                     DocScanner.removeExclusion(ctx, e)
                                     exclusions = DocScanner.exclusions(ctx)
-                                }) { Text("شيل", fontSize = 11.sp) }
+                                }) { Text("شيل", fontSize = DsType.xs) }
                             }
                         }
                     }
@@ -1012,22 +1018,22 @@ private fun DocsScreen(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onPickFolder) { Text("اختار مجلد") }
-            TextButton(onClick = { showExcl = true }) { Text("استبعاد", fontSize = 11.sp) }
+            TextButton(onClick = { showExcl = true }) { Text("استبعاد", fontSize = DsType.xs) }
             Spacer(Modifier.width(8.dp))
             Text(
                 "${docs.size} مستند • ${bytes(ctx, docs.sumOf { it.size })}",
-                fontSize = 12.sp, modifier = Modifier.weight(1f)
+                fontSize = DsType.sm, modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = 11.sp) }
-            TextButton(onClick = onClear) { Text("إلغاء", fontSize = 11.sp) }
+            TextButton(onClick = onSelectAll) { Text("تحديد الكل", fontSize = DsType.xs) }
+            TextButton(onClick = onClear) { Text("إلغاء", fontSize = DsType.xs) }
         }
         Text(
             "المستندات بتتفحص جوه المجلد اللي تختاره بس (منتقي النظام). الحذف بينقلها لسلة داخلية في نفس المجلد، وترجعها من «السلة».",
-            fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(horizontal = 10.dp)
+            fontSize = DsType.xs, color = Color.Gray, modifier = Modifier.padding(horizontal = 10.dp)
         )
         if (docs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("مفيش مستندات مفحوصة بعد — اختار مجلد", color = Color.Gray, fontSize = 13.sp)
+                Text("مفيش مستندات مفحوصة بعد — اختار مجلد", color = Color.Gray, fontSize = DsType.sm)
             }
         } else {
             LazyColumn(Modifier.weight(1f)) {
@@ -1038,9 +1044,9 @@ private fun DocsScreen(
                     ) {
                         Checkbox(checked = d.id in selected, onCheckedChange = { onToggle(d.id) })
                         Column(Modifier.weight(1f)) {
-                            Text(d.name, fontSize = 12.sp, maxLines = 1)
-                            Text("${bytes(ctx, d.size)} • ${dayTime(d.modified)}", fontSize = 10.sp, color = Color.Gray)
-                            if (d.fileHash != null) Text("SHA-256 ${d.fileHash.take(12)}…", fontSize = 9.sp, color = Color.Gray)
+                            Text(d.name, fontSize = DsType.sm, maxLines = 1)
+                            Text("${bytes(ctx, d.size)} • ${dayTime(d.modified)}", fontSize = DsType.xs, color = Color.Gray)
+                            if (d.fileHash != null) Text("SHA-256 ${d.fileHash.take(12)}…", fontSize = DsType.xs, color = Color.Gray)
                         }
                     }
                 }
@@ -1065,7 +1071,7 @@ private fun TrashScreen(
     Column(Modifier.fillMaxSize()) {
         Text(
             "دي سلة التطبيق: بتحتفظ بسجل كل ملف اتنقل لسلة المعرض مع هاشه وصورة مصغّرة. اضغط على أي عنصر تشوف الصورة كاملة.",
-            fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(10.dp)
+            fontSize = DsType.xs, color = Color.Gray, modifier = Modifier.padding(10.dp)
         )
         LazyColumn(Modifier.weight(1f)) {
             listItems(active) { r ->
@@ -1076,9 +1082,9 @@ private fun TrashScreen(
                     Checkbox(checked = r.tid in selected, onCheckedChange = { onToggle(r.tid) })
                     TrashThumb(r)
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                        Text(r.name, fontSize = 12.sp, maxLines = 1)
-                        Text("${bytes(ctx, r.size)} • اتحذف ${dayTime(r.deletedAt)}", fontSize = 10.sp, color = Color.Gray)
-                        Text("مكانه: ${r.originalPath ?: "—"}", fontSize = 10.sp, color = Color.Gray)
+                        Text(r.name, fontSize = DsType.sm, maxLines = 1)
+                        Text("${bytes(ctx, r.size)} • اتحذف ${dayTime(r.deletedAt)}", fontSize = DsType.xs, color = Color.Gray)
+                        Text("مكانه: ${r.originalPath ?: "—"}", fontSize = DsType.xs, color = Color.Gray)
                     }
                 }
             }
@@ -1107,12 +1113,12 @@ private fun TrashThumb(r: TrashRow) {
         }
     }
     Box(
-        Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE7ECF5)),
+        Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(DsColor.surface2),
         contentAlignment = Alignment.Center
     ) {
         val b = bmp
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(if (r.kind == "doc") "ملف" else "—", fontSize = 10.sp, color = Color.Gray)
+        else Text(if (r.kind == "doc") "ملف" else "—", fontSize = DsType.xs, color = Color.Gray)
     }
 }
 
@@ -1140,12 +1146,12 @@ private fun TrashViewer(r: TrashRow, onClose: () -> Unit) {
                 ) {
                     val b = bmp
                     if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    else Text("مفيش معاينة متاحة للملف ده", color = Color.White, fontSize = 12.sp)
+                    else Text("مفيش معاينة متاحة للملف ده", color = Color.White, fontSize = DsType.sm)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(r.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2)
-                Text("${bytes(ctx, r.size)} • اتحذف ${dayTime(r.deletedAt)}", fontSize = 11.sp)
-                Text("مكانه الأصلي: ${r.originalPath ?: "—"}", fontSize = 11.sp, color = Color.Gray)
+                Text(r.name, fontWeight = FontWeight.Bold, fontSize = DsType.sm, maxLines = 2)
+                Text("${bytes(ctx, r.size)} • اتحذف ${dayTime(r.deletedAt)}", fontSize = DsType.xs)
+                Text("مكانه الأصلي: ${r.originalPath ?: "—"}", fontSize = DsType.xs, color = Color.Gray)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
@@ -1177,11 +1183,11 @@ private fun LogScreen(rows: List<LogRow>) {
         listItems(rows) { r ->
             Column(Modifier.fillMaxWidth().padding(10.dp)) {
                 Row {
-                    Text(r.action, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text(dayTime(r.at), fontSize = 10.sp, color = Color.Gray)
+                    Text(r.action, fontWeight = FontWeight.Bold, fontSize = DsType.sm, modifier = Modifier.weight(1f))
+                    Text(dayTime(r.at), fontSize = DsType.xs, color = Color.Gray)
                 }
-                Text(r.detail, fontSize = 11.sp, color = Color.DarkGray)
-                if (r.bytes > 0) Text(bytes(ctx, r.bytes), fontSize = 10.sp, color = Navy)
+                Text(r.detail, fontSize = DsType.xs, color = Color.DarkGray)
+                if (r.bytes > 0) Text(bytes(ctx, r.bytes), fontSize = DsType.xs, color = Navy)
             }
         }
     }
@@ -1212,7 +1218,7 @@ private fun RowScope.NavItem(
         selected = selectedNow,
         onClick = onClick,
         icon = { Icon(icon, contentDescription = label) },
-        label = { Text(label, fontSize = 11.sp) },
+        label = { Text(label, fontSize = DsType.xs) },
         alwaysShowLabel = true
     )
 }
