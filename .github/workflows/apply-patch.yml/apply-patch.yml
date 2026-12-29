@@ -1,0 +1,29 @@
+name: apply-patch
+# Temporary helper: unpacks pc-180.tar.gz into branch fix/1.8 so the 1.8 changes can go through a PR.
+# Removed from the repository once the branch is pushed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unpack into a branch
+        run: |
+          set -euo pipefail
+          git config user.name "photo-cleaner-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -b fix/1.8
+          tar -xzf pc-180.tar.gz -C .
+          rm -f pc-180.tar.gz .github/workflows/apply-patch.yml
+          git add -A
+          git status --short
+          git commit -m "1.8: partial access, resumable scan, cheaper matching, capped delete, saved exclusions"
+          git push origin fix/1.8
