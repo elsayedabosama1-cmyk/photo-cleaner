@@ -1,5 +1,15 @@
 # سجل التغييرات — منظف الملفات (Photo Cleaner)
 
+## 1.9 — build 17 (versionCode 17)
+
+- **تصحيح التباين (مراجعة ٢٩ ديسمبر):** الهوية #0E2147 على #08090B تباينها 1.26:1، فاتضاف
+  `brandAccessible = #A8C6F0` (11.38:1) لأي نص/أيقونة بالهوية في الوضع الداكن.
+- **حدود الحقول والأزرار:** `borderControlLight = #80868F` (3.67:1) و`borderControlDark = #6B7380`
+  (4.16:1) على `outline` في الثيمين، والفواصل على `outlineVariant`.
+- **ظلال الوضع الداكن:** `hairline` (أبيض ٨٪) و`shadowFloat` بدل ظل أسود مش مرئي.
+- **حالات صريحة:** `disabledBg/disabledText` و`pressedOverlay`.
+- **وحدات:** `DsSize.touchTarget = 44dp` مفصول عن `DsSize.control = 48dp`.
+
 ## 1.8 — build 16 (versionCode 16)
 
 - **صلاحية أندرويد ١٤+ بقت مقروءة صح.** `READ_MEDIA_VISUAL_USER_SELECTED` اتضاف للمانيفست، والحالة بقت

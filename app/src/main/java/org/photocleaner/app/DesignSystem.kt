@@ -56,6 +56,22 @@ object DsColor {
     val info: Color = Color(0xFF1D4ED8)
     val infoSoft: Color = Color(0xFFE6EFFC)
 
+    // ---------- تصحيح التباين (مراجعة ٢٩ ديسمبر) ----------
+    /** هوية تصلح نصًا/أيقونة على الخلفية الداكنة: 11.38:1 على #08090B (الكحلي نفسه 1.26:1). */
+    val brandAccessible: Color = Color(0xFFA8C6F0)
+    /** حدود الحقول والأزرار: 3:1. #80868F = 3.67:1 على الأبيض، #6B7380 = 4.16:1 على #08090B. */
+    val borderControlLight: Color = Color(0xFF80868F)
+    val borderControlDark: Color = Color(0xFF6B7380)
+    /** على الخلفية الداكنة الظل الأسود الخفيف مش مرئي: حد شعري أبيض ٨٪ + ظل أقوى للعائم. */
+    val hairline: Color = Color(0x14FFFFFF)
+    val shadowFloat: Color = Color(0x66000000)
+    /** حالات: معطّل وضغط. */
+    val disabledBgLight: Color = Color(0xFFEDEFF2)
+    val disabledTextLight: Color = Color(0xFF8A8F98)
+    val disabledBgDark: Color = Color(0xFF23262C)
+    val disabledTextDark: Color = Color(0xFF8B8F97)
+    val pressedOverlay: Color = Color(0x1FFFFFFF)
+
     // ---------- طبقات شفافة موحّدة (بدل الأرقام المتفرقة) ----------
     val scrimSoft: Color = Color(0x99FFFFFF)    // ٦٠٪ أبيض — تعطيل بصري
     val scrimStrong: Color = Color(0xDD000000)  // ٨٧٪ أسود — نص شارة فوق صورة
@@ -107,4 +123,10 @@ object DsFont {
         alex(FontWeight.SemiBold, 600),
         alex(FontWeight.Bold, 700)
     )
+}
+
+/** مساحة اللمس مفصولة عن ارتفاع المكوّن: الاتنين مش نفس الرقم. */
+object DsSize {
+    val touchTarget = 44.dp
+    val control = 48.dp
 }

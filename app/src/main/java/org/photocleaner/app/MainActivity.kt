@@ -78,12 +78,14 @@ class MainActivity : ComponentActivity() {
                         darkColorScheme(
                             primary = Gold, secondary = Navy,
                             background = DsColor.darkBg, surface = DsColor.darkSurface,
-                            onBackground = DsColor.darkText, onSurface = DsColor.darkText
+                            onBackground = DsColor.darkText, onSurface = DsColor.darkText,
+                            outline = DsColor.borderControlDark, outlineVariant = DsColor.border
                         )
                     else lightColorScheme(
                         primary = Navy, secondary = Gold,
                         background = Bg, surface = CardBg,
-                        onBackground = DsColor.text, onSurface = DsColor.text
+                        onBackground = DsColor.text, onSurface = DsColor.text,
+                        outline = DsColor.borderControlLight, outlineVariant = DsColor.border
                     )
                 ) { App(dark = dark, onTheme = { dark = !dark }) }
             }
