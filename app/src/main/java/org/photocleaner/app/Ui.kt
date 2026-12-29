@@ -19,19 +19,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val Navy = Color(0xFF0E2147)
-val Gold = Color(0xFFC9A968)
-val Danger = Color(0xFFB3261E)
-val Good = Color(0xFF1B6B3A)
+/* أسماء قديمة مستخدمة في الشاشات — كلها بتشاور على توكنز DesignSystem.kt */
+val Navy = DsColor.brand
+val Gold = DsColor.gold
+val Danger = DsColor.danger
+val Good = DsColor.success
 
 /** Neutral surfaces and one accent. The navy/gold brand stays; the background stops shouting. */
-val Bg = Color(0xFFF4F6FA)
-val CardBg = Color(0xFFFFFFFF)
-val Muted = Color(0xFF667085)
-val Line = Color(0xFFE4E8F0)
+val Bg = DsColor.bg
+val CardBg = DsColor.surface
+val Muted = DsColor.textMuted
+val Line = DsColor.border
 
 /** Rounded, quiet cards instead of bordered boxes. */
-val CardShape = RoundedCornerShape(18.dp)
+val CardShape = RoundedCornerShape(DsRadius.lg)
 
 /** One segment of a small segmented control (صور / فيديو / مستندات). */
 @Composable
@@ -39,10 +40,10 @@ fun SegChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Navy else Color(0xFFE8EDF6))
+            .background(if (selected) Navy else DsColor.brandSoft)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) { Text(label, fontSize = 12.sp, color = if (selected) Color.White else Navy) }
+    ) { Text(label, fontSize = DsType.sm, color = if (selected) Color.White else Navy) }
 }
 
 fun bytes(ctx: Context, n: Long): String = Formatter.formatShortFileSize(ctx, n)
@@ -54,20 +55,20 @@ fun dayTime(ms: Long): String =
 fun Chip(text: String, color: Color, bg: Color = color.copy(alpha = 0.14f)) {
     Box(
         Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 2.dp)
-    ) { Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(text, color = color, fontSize = DsType.xs, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
 fun Stat(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Navy) {
     Column(modifier.padding(6.dp)) {
-        Text(value, color = accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text(label, fontSize = 11.sp, color = Color.Gray)
+        Text(value, color = accent, fontSize = DsType.body, fontWeight = FontWeight.Bold)
+        Text(label, fontSize = DsType.xs, color = Color.Gray)
     }
 }
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp, 10.dp, 14.dp, 4.dp))
+    Text(text, fontSize = DsType.body, fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp, 10.dp, 14.dp, 4.dp))
 }
 
 fun dimsText(w: Int, h: Int) = "${w}×${h}"
