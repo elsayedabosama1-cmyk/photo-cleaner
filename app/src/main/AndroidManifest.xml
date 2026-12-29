@@ -17,6 +17,9 @@
         android:label="منظف الملفات"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cleaner">
+        <meta-data
+            android:name="io.sentry.dsn"
+            android:value="https://41cf8be1d300e3d33f5a9992cbf751a0@o4512686053851136.ingest.us.sentry.io/4512686059356160" />
         <service
             android:name=".ScanService"
             android:exported="false"
