@@ -77,6 +77,27 @@ jobs:
           PC_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
+      - name: Re-sign with APK Signature Scheme v1 + v2 + v3
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          PC_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PC_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PC_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          SIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$SIGNER" sign \
+            --ks "$RUNNER_TEMP/signing/photo-cleaner-release.jks" \
+            --ks-pass env:PC_KEYSTORE_PASSWORD \
+            --ks-key-alias "$PC_KEY_ALIAS" \
+            --key-pass env:PC_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            "$APK"
+          "$SIGNER" verify --verbose --print-certs "$APK" | grep -E "Verified using|Signer #1 certificate SHA-256"
+
       - name: Build debug APK when signing is not configured
         if: steps.signing.outputs.ready != 'true'
         run: gradle assembleDebug --no-daemon
