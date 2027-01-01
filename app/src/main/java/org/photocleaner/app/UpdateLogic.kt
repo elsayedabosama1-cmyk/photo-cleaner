@@ -16,14 +16,32 @@ object UpdateLogic {
         data class Failed(val reason: String) : Result
     }
 
-    /** Only https links to the project's own GitHub pages may be opened. */
+    /** المالك والمستودع والوسم بتوعنا — اللينك المسموح لازم يكون جوّاهم، مش أي حتة على github.com. */
+    private const val OWNER = "elsayedabosama1-cmyk"
+    private const val REPO = "photo-cleaner"
+    private const val RELEASE_TAG = "photo-cleaner-apk"
+
+    /**
+     * Only https links to this project's own release, or to the folder the published manifest
+     * lives in, may be opened. A manifest edited to point anywhere else is refused outright.
+     */
     fun isSafeReleaseUrl(url: String): Boolean {
         val u = try { java.net.URI(url) } catch (e: Exception) { return false }
         if (!u.scheme.equals("https", ignoreCase = true)) return false
+        if (u.userInfo != null || u.port != -1) return false
         val host = u.host?.lowercase() ?: return false
-        return host == "github.com" || host == "objects.githubusercontent.com" ||
-            host == "raw.githubusercontent.com" || host == "elsayedabosama1-cmyk.github.io" ||
-            host == "elsayed-app-support.github.io"
+        val path = u.path ?: return false
+        if (path.contains("..") || path.contains("//") || path.contains('\\')) return false
+        val lower = path.lowercase()
+        if (lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")) return false
+        val tagBase = "/$OWNER/$REPO/releases/tag/$RELEASE_TAG"
+        val downloadBase = "/$OWNER/$REPO/releases/download/$RELEASE_TAG/"
+        return when (host) {
+            "github.com" -> path == tagBase || path.startsWith("$tagBase/") || path.startsWith(downloadBase)
+            "objects.githubusercontent.com", "raw.githubusercontent.com" -> path.startsWith("/$OWNER/$REPO/")
+            "elsayedabosama1-cmyk.github.io", "elsayed-app-support.github.io" -> path.startsWith("/policies/")
+            else -> false
+        }
     }
 
     /**
