@@ -69,6 +69,8 @@ This file is generated. The general framework and the app section are copied ver
 
 ## منظف الصور — `org.photocleaner.app` — منشور
 
+**المستودع على GitHub:** [elsayedabosama1-cmyk/photo-cleaner](https://github.com/elsayedabosama1-cmyk/photo-cleaner)
+
 **التطبيق في سطر:** تطبيق لتنظيم صور وفيديوهات الجهاز وكشف المكرر والمتشابه، ويعمل بدون إنترنت.
 
 **البيانات اللي بيجمعها:** مفيش. التطبيق مش طالب صلاحية إنترنت أصلًا، فمش قادر يبعت أي حاجة.
@@ -145,6 +147,8 @@ The framework is identical everywhere. Only the app section changes, and every a
 ---
 
 ## Photo Cleaner — `org.photocleaner.app` — Released
+
+**Repository on GitHub:** [elsayedabosama1-cmyk/photo-cleaner](https://github.com/elsayedabosama1-cmyk/photo-cleaner)
 
 **The app in one line:** An app that organises the device's photos and videos and finds duplicates and near-duplicates, working fully offline.
 
