@@ -506,7 +506,7 @@ fun main() {
     }
 
     // 12. The update check: the decision runs without Android or a JSON library.
-    val manifestUrl = "https://github.com/elsayedabosama1-cmyk/apk-releases/releases/tag/x"
+    val manifestUrl = "https://github.com/elsayedabosama1-cmyk/photo-cleaner/releases/tag/photo-cleaner-apk"
     check("a newer manifest means an update",
         UpdateLogic.decide(12, "1.5", manifestUrl, 11) is UpdateLogic.Result.Newer)
     check("the same code means up to date",
@@ -517,6 +517,14 @@ fun main() {
         UpdateLogic.decide(13, "1.6", "http://github.com/x", 12) is UpdateLogic.Result.Failed)
     check("a foreign host is refused",
         UpdateLogic.decide(13, "1.6", "https://evil.example.com/x.apk", 12) is UpdateLogic.Result.Failed)
+    check("another repository on github.com is refused",
+        UpdateLogic.decide(13, "1.6", "https://github.com/someone/else/releases/tag/x", 12) is UpdateLogic.Result.Failed)
+    check("a path escape is refused",
+        UpdateLogic.decide(13, "1.6", "https://github.com/elsayedabosama1-cmyk/photo-cleaner/releases/tag/photo-cleaner-apk/../../evil", 12) is UpdateLogic.Result.Failed)
+    check("the published download link is allowed",
+        UpdateLogic.isSafeReleaseUrl("https://github.com/elsayedabosama1-cmyk/photo-cleaner/releases/download/photo-cleaner-apk/photo-cleaner-1.10-18.apk"))
+    check("a page outside /policies/ on the pages host is refused",
+        !UpdateLogic.isSafeReleaseUrl("https://elsayed-app-support.github.io/other/latest.json"))
     check("the manifest host itself is allowed",
         UpdateLogic.isSafeReleaseUrl("https://elsayed-app-support.github.io/policies/latest.json"))
     check("a missing version code is a failure, never 'up to date'",
