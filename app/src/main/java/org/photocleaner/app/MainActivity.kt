@@ -94,12 +94,25 @@ class MainActivity : ComponentActivity() {
 }
 
 
+/**
+ * 1.12: عدّاد «اتحرر فعلًا» كان قبل كده بيتغذى من النقل لسلة المعرض، فكل قيمة اتكتبت قبل التحديث
+ * ده بتزوّد الرقم عن الحقيقة. بيتصفّر مرة واحدة (العلامة بتمنع التكرار)، وبعدها بيبدأ من رقم حقيقي.
+ */
+private fun resetStaleFreedTotal(prefs: android.content.SharedPreferences) {
+    if (!prefs.getBoolean("freed_bytes_reset_1_12", false)) {
+        prefs.edit().putLong("freed_bytes", 0L).putBoolean("freed_bytes_reset_1_12", true).apply()
+    }
+}
+
 @Composable
 fun App(dark: Boolean, onTheme: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { AppDb.of(ctx).dao() }
-    val prefs = remember { ctx.getSharedPreferences("pc_app", android.content.Context.MODE_PRIVATE) }
+    val prefs = remember {
+        ctx.getSharedPreferences("pc_app", android.content.Context.MODE_PRIVATE)
+            .also { resetStaleFreedTotal(it) }
+    }
     // What the app has already freed for the user, kept across restarts so the number only grows.
     var freedTotal by remember { mutableStateOf(prefs.getLong("freed_bytes", 0L)) }
 
