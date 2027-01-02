@@ -388,6 +388,14 @@ object DocTrash {
         null
     }
 
+    /** حذف نهائي للمستند من مكانه. بيرجع false لو الصلاحية على المجلد للقراءة بس. */
+    fun deleteForever(ctx: Context, item: ScanItem): Boolean = try {
+        val f = DocumentFile.fromSingleUri(ctx, Uri.parse(item.uri))
+        f != null && f.delete()
+    } catch (e: Exception) {
+        false
+    }
+
     fun restore(ctx: Context, row: TrashRow): Boolean = try {
         val src = DocumentFile.fromSingleUri(ctx, Uri.parse(row.uri))
         val parent = row.originalPath?.takeIf { it.isNotBlank() }

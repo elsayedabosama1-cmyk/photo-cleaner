@@ -75,22 +75,49 @@ object TrashManager {
     fun trashRequest(ctx: Context, uris: List<Uri>): IntentSender =
         MediaStore.createTrashRequest(ctx.contentResolver, uris, true).intentSender
 
+    /**
+     * حذف نهائي: النظام بيعرض تأكيده، وبعدها بيشيل الملفات من الجهاز والمساحة بتتحرر فورًا.
+     * ده الطريق اللي بيحرر مساحة فعلًا، ومالوش رجوع.
+     */
+    fun deleteRequest(ctx: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createDeleteRequest(ctx.contentResolver, uris).intentSender
+
     fun untrashRequest(ctx: Context, uris: List<Uri>): IntentSender =
         MediaStore.createTrashRequest(ctx.contentResolver, uris, false).intentSender
 
-    /** Which of these ids the provider now reports as trashed. */
-    fun trashedNow(ctx: Context, ids: List<Long>): Set<Long> {
+    /**
+     * Which of these items the provider now reports as trashed.
+     * Each item is read through its own uri: a video id does not live in the images collection, so
+     * rebuilding the uri from the id silently reported every video as "not trashed".
+     */
+    fun trashedNow(ctx: Context, items: List<ScanItem>): Set<Long> {
         val out = HashSet<Long>()
-        for (id in ids) {
-            val uri = android.content.ContentUris.withAppendedId(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id
-            )
+        for (it in items) {
             try {
                 ctx.contentResolver.query(
-                    uri, arrayOf(MediaStore.MediaColumns.IS_TRASHED), null, null, null
-                )?.use { c -> if (c.moveToFirst() && c.getInt(0) == 1) out.add(id) }
+                    Uri.parse(it.uri), arrayOf(MediaStore.MediaColumns.IS_TRASHED), null, null, null
+                )?.use { c -> if (c.moveToFirst() && c.getInt(0) == 1) out.add(it.id) }
             } catch (e: Exception) {
             }
+        }
+        return out
+    }
+
+    /**
+     * Which of these items are really gone from the provider, i.e. a permanent delete happened.
+     * A read that fails is not counted: the counter must never claim space that is still taken.
+     */
+    fun goneNow(ctx: Context, items: List<ScanItem>): Set<Long> {
+        val out = HashSet<Long>()
+        for (it in items) {
+            val exists = try {
+                ctx.contentResolver.query(
+                    Uri.parse(it.uri), arrayOf(MediaStore.MediaColumns._ID), null, null, null
+                )?.use { c -> c.moveToFirst() } ?: false
+            } catch (e: Exception) {
+                true
+            }
+            if (!exists) out.add(it.id)
         }
         return out
     }

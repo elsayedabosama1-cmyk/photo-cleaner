@@ -139,6 +139,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
     }
     var confirmDelete by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<ScanItem>>(emptyList()) }
+    // الحذف النهائي: تأكيد منفصل وقائمة منفصلة، عشان مايتلخبطش مع النقل للسلة.
+    var confirmPurge by remember { mutableStateOf(false) }
+    var pendingPurge by remember { mutableStateOf<List<ScanItem>>(emptyList()) }
     var refGroup by remember { mutableStateOf<UiGroup?>(null) }
     var refScores by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var refExact by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -344,29 +347,69 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             val list = pending
             pending = emptyList()
             scope.launch {
-                val ids = list.map { it.id }
-                val trashed = TrashManager.trashedNow(ctx, ids)
+                // اللي المزوّد بيرجّعه متحوّل فعلًا للسلة. الملف اللي النظام مارفضوش لسه على الجهاز،
+                // فلازم يفضل في الفهرس بدل ما يختفي من الفحص وهو موجود.
+                val trashed = TrashManager.trashedNow(ctx, list)
+                val moved = list.filter { it.id in trashed }
                 val now = System.currentTimeMillis()
-                dao.putTrash(list.map {
-                    TrashRow(
-                        itemId = it.id, uri = it.uri, name = it.name, size = it.size,
-                        fileHash = it.fileHash, originalPath = it.folder, deletedAt = now, kind = it.kind
+                if (moved.isNotEmpty()) {
+                    dao.putTrash(moved.map {
+                        TrashRow(
+                            itemId = it.id, uri = it.uri, name = it.name, size = it.size,
+                            fileHash = it.fileHash, originalPath = it.folder, deletedAt = now, kind = it.kind
+                        )
+                    })
+                    dao.deleteItems(moved.map { it.id })
+                }
+                dao.addLog(
+                    LogRow(
+                        at = now, action = "نقل لسلة المعرض",
+                        detail = "${moved.size} ملف — المساحة لسه محجوزة في السلة",
+                        bytes = moved.sumOf { it.size }
                     )
-                })
-                dao.deleteItems(ids)
-                dao.addLog(LogRow(at = now, action = "حذف للسلة", detail = "${list.size} صورة", bytes = list.sumOf { it.size }))
-                val freed = list.sumOf { it.size }
-                freedTotal += freed
-                prefs.edit().putLong("freed_bytes", freedTotal).apply()
+                )
+                // مفيش توفير بيتسجل هنا: الملف في سلة المعرض لسه واخد مساحته.
+                // freed_bytes بيتحرك بالحذف النهائي بس، لما البايتات تتشال فعلًا.
                 rebuildGroups()
                 reload()
                 selected = emptySet()
-                msg = (if (trashed.size == list.size)
-                    "اتنقلت ${list.size} صورة لسلة المعرض. تقدر ترجعها من تبويب «السلة»."
-                else "اتنقل ${trashed.size} للسلة، و${list.size - trashed.size} اتحذفوا نهائي (السلة مش مدعومة على الجهاز)") +
-                    " • وفّرت ${bytes(ctx, freed)}" + protectedNote
+                msg = if (moved.size == list.size)
+                    "اتنقلت ${moved.size} صورة لسلة المعرض — المساحة بتتحرر بعد ما تفضّي سلة المعرض." +
+                        " تقدر ترجعها من تبويب «السلة»."
+                else "اتنقل ${moved.size} لسلة المعرض، و${list.size - moved.size} النظام ما نقلهمش" +
+                    " — لسه مكانهم. لو مش عايزهم استخدم «حذف نهائي»." + protectedNote
             }
         } else pending = emptyList()
+    }
+
+    // الحذف النهائي: MediaStore.createDeleteRequest بيشيل الملف من الجهاز والمساحة بتتحرر فورًا.
+    // ده المسار الوحيد اللي بيزوّد عدّاد «اتحرر فعلًا».
+    val purgeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val list = pendingPurge
+            pendingPurge = emptyList()
+            scope.launch {
+                val gone = TrashManager.goneNow(ctx, list)
+                val removed = list.filter { it.id in gone }
+                val now = System.currentTimeMillis()
+                val freed = removed.sumOf { it.size }
+                if (removed.isNotEmpty()) {
+                    dao.deleteItems(removed.map { it.id })
+                    dao.addLog(
+                        LogRow(at = now, action = "حذف نهائي", detail = "${removed.size} ملف", bytes = freed)
+                    )
+                    freedTotal += freed
+                    prefs.edit().putLong("freed_bytes", freedTotal).apply()
+                }
+                rebuildGroups()
+                reload()
+                selected = emptySet()
+                msg = if (removed.size == list.size)
+                    "اتحذف ${removed.size} نهائي، واتحرر ${bytes(ctx, freed)} على الجهاز."
+                else "اتحذف ${removed.size} نهائي (${bytes(ctx, freed)})، و${list.size - removed.size} النظام ما حذفهمش" +
+                    " — لسه موجودين، جرّب تاني." + protectedNote
+            }
+        } else pendingPurge = emptyList()
     }
 
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
@@ -482,6 +525,86 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                 msg = "اتنقل $movedDocs مستند لسلة التطبيق داخل نفس المجلد. ترجّعهم من «السلة»." +
                     (if (failedDocs.isNotEmpty()) " فشل ${failedDocs.size}: ${failedDocs.first()}" else "") +
                     protectedNote
+            }
+        }
+    }
+
+    /**
+     * الحذف النهائي، والوحيد اللي بيحرر مساحة. الصور والفيديو بيمشوا على
+     * MediaStore.createDeleteRequest (النظام بيعرض تأكيده وبعدها بيشيلهم خلاص)، والمستند بيتحذف
+     * من مكانه بـDocumentFile. أي حاجة النظام رفضها بتفضل في الفهرس وبتتقال للمستخدم، فالشاشة
+     * ما بتدّعيش مساحة لسه محجوزة.
+     */
+    fun doPurge() {
+        val wanted = items.filter { it.id in selected }
+        val allowed = org.photocleaner.app.core.Protection.deletable(
+            wanted.map { it.id }, groups.map { it.core }
+        )
+        val chosen = wanted.filter { it.id in allowed }
+        val protectedSkipped = wanted.size - chosen.size
+        protectedNote =
+            if (protectedSkipped > 0) " • اتخطى $protectedSkipped ملف محمي (النسخة اللي بنحتفظ بيها في مجموعته)" else ""
+        confirmPurge = false
+        if (chosen.isEmpty()) {
+            if (protectedSkipped > 0) {
+                msg = "مفيش حاجة اتحذفت: كل اللي محدد هو النسخة اللي بنحتفظ بيها في مجموعته."
+            }
+            return
+        }
+        val docs = chosen.filter { it.kind == "doc" }
+        val media = chosen.filter { it.kind != "doc" }
+        scope.launch {
+            val goneDocs = ArrayList<ScanItem>()
+            for (d in docs) {
+                if (withContext(Dispatchers.IO) { DocTrash.deleteForever(ctx, d) }) goneDocs.add(d)
+            }
+            val freedDocs = goneDocs.sumOf { it.size }
+            if (goneDocs.isNotEmpty()) {
+                dao.deleteItems(goneDocs.map { it.id })
+                dao.addLog(
+                    LogRow(
+                        at = System.currentTimeMillis(), action = "حذف نهائي (مستندات)",
+                        detail = "${goneDocs.size} ملف", bytes = freedDocs
+                    )
+                )
+                freedTotal += freedDocs
+                prefs.edit().putLong("freed_bytes", freedTotal).apply()
+            }
+            if (media.isEmpty()) {
+                rebuildGroups()
+                reload()
+                selected = emptySet()
+                msg = if (goneDocs.isNotEmpty())
+                    "اتحذف ${goneDocs.size} مستند نهائي، واتحرر ${bytes(ctx, freedDocs)}." +
+                        (if (docs.size > goneDocs.size)
+                            " ${docs.size - goneDocs.size} ما اتحذفوش — صلاحية المجلد للقراءة بس."
+                        else "") + protectedNote
+                else "المستندات دي مابتتحذفش نهائي من هنا (صلاحية المجلد للقراءة بس) — انقلها للسلة." +
+                    protectedNote
+                return@launch
+            }
+            val prep = TrashManager.prepare(ctx, media)
+            val batch = prep.ok.take(MAX_TRASH_PER_REQUEST)
+            if (batch.isEmpty()) {
+                rebuildGroups()
+                reload()
+                selected = emptySet()
+                msg = "مفيش حاجة اتحذفت نهائي" +
+                    (if (prep.skipped.isNotEmpty()) " • ${prep.skipped.first()}" else "") + protectedNote
+                return@launch
+            }
+            if (batch.size < prep.ok.size) {
+                protectedNote += " • الحد ${MAX_TRASH_PER_REQUEST} ملف في المرة، " +
+                    "وفاضل ${prep.ok.size - batch.size} حددهم تاني بعد ما تخلص"
+            }
+            pendingPurge = batch
+            val uris = batch.map { Uri.parse(it.uri) }
+            try {
+                purgeLauncher.launch(
+                    IntentSenderRequest.Builder(TrashManager.deleteRequest(ctx, uris)).build()
+                )
+            } catch (e: Exception) {
+                msg = "تعذّر بدء طلب الحذف النهائي: ${e.message}"
             }
         }
     }
@@ -837,11 +960,19 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             val deletableNow = deletable(selected)
             if (deletableNow.isNotEmpty() && screen != "trash" && screen != "home" && screen != "clean" && screen != "account") {
                 val chosen = deletableNow
-                Button(
-                    onClick = { confirmDelete = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = Danger),
-                    modifier = Modifier.fillMaxWidth().padding(10.dp)
-                ) { Text("احذف المحدد (${chosen.size}) • ${bytes(ctx, chosen.sumOf { it.size })}") }
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    // الافتراضي هو النقل للسلة: قابل للرجوع، ومابيدّعيش تحرير مساحة.
+                    Button(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Danger),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("انقل للسلة (${chosen.size}) • ${bytes(ctx, chosen.sumOf { it.size })}") }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { confirmPurge = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("حذف نهائي (${chosen.size})", color = Danger) }
+                }
             }
         }
     }
@@ -874,6 +1005,9 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                     Text("مش هتتحذف نهائي، وتقدر ترجعها من «السلة».",
                         fontSize = DsType.sm, color = Good)
+                    Spacer(Modifier.height(4.dp))
+                    Text("المساحة بتتحرر بعد ما تفضّي سلة المعرض، مش دلوقتي.",
+                        fontSize = DsType.xs, color = Color.Gray)
                     if (loose > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text("منهم $loose ملف مش داخل أي مجموعة — مش مكرر ولا نسخة. متأكد؟",
@@ -891,6 +1025,29 @@ fun App(dark: Boolean, onTheme: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { doDelete() }) { Text("حذف", color = Danger) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (confirmPurge) {
+        val chosen = deletable(selected)
+        AlertDialog(
+            onDismissRequest = { confirmPurge = false },
+            title = { Text("حذف نهائي") },
+            text = {
+                Column {
+                    Text("هيتحذف ${chosen.size} ملف نهائي (${bytes(ctx, chosen.sumOf { it.size })}).")
+                    Spacer(Modifier.height(6.dp))
+                    Text("مفيش رجوع ومفيش سلة: الملفات بتتشال من الجهاز والمساحة بتتحرر فورًا.",
+                        fontSize = DsType.sm, color = Danger)
+                    Spacer(Modifier.height(6.dp))
+                    Text("لو مش متأكد، استخدم «انقل للسلة» — دي ترجّعها منها.",
+                        fontSize = DsType.xs, color = Color.Gray)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { doPurge() }) { Text("احذف نهائي", color = Danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmPurge = false }) { Text("إلغاء") } }
         )
     }
 

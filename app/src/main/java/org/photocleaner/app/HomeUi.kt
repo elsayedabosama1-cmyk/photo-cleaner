@@ -74,7 +74,7 @@ fun HomeScreen(
                     if (freedTotal > 0) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "وفّرت لحد دلوقتي: ${Answers2.size(ctx, freedTotal)}",
+                            "اتحرر فعلًا: ${Answers2.size(ctx, freedTotal)}",
                             fontSize = DsType.sm, color = Color.White, fontWeight = FontWeight.Bold
                         )
                     }
